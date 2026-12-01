@@ -27,6 +27,10 @@ logger.info(f"Sidecar process starting (pid={os.getpid()})")
 app = FastAPI(title="code-graph-context embedding sidecar")
 
 model = None
+# Set by the warmup encode, so /health answers without encoding.
+model_dimensions = None
+# One encode at a time: the out-of-memory fallback moves the model between devices.
+encode_lock = threading.Lock()
 last_embed_at = time.monotonic()
 model_name = os.environ.get("EMBEDDING_MODEL", "").strip() or "BAAI/bge-base-en-v1.5"
 
@@ -44,7 +48,7 @@ class EmbedResponse(BaseModel):
 
 @app.on_event("startup")
 def load_model():
-    global model
+    global model, model_dimensions
     try:
         import torch
         from sentence_transformers import SentenceTransformer
@@ -77,6 +81,7 @@ def load_model():
         with torch.no_grad():
             test = model.encode(["warmup"], show_progress_bar=False)
         dims = len(test[0])
+        model_dimensions = dims
         logger.info(f"Warmup complete: {dims} dimensions, device={device}")
         logger.info(f"Sidecar ready (pid={os.getpid()})")
         if rerank_model_name.lower() not in RERANK_DISABLED:
@@ -90,19 +95,22 @@ def load_model():
 
 @app.get("/health")
 def health():
-    if model is None:
+    # Answers from the warmup's result: an encode here waited behind every
+    # embed in progress, so a loaded sidecar looked down to its callers.
+    if model is None or model_dimensions is None:
         raise HTTPException(status_code=503, detail="Model not loaded")
-    sample = model.encode(["dim_check"], show_progress_bar=False)
     return {
         "status": "ok",
         "model": model_name,
-        "dimensions": len(sample[0]),
+        "dimensions": model_dimensions,
         "device": str(model.device),
     }
 
 
+# A plain def runs in FastAPI's thread pool; an async def that encodes blocks
+# the event loop, so /health and every other request waited for it.
 @app.post("/embed", response_model=EmbedResponse)
-async def embed(req: EmbedRequest):
+def embed(req: EmbedRequest):
     if model is None:
         raise HTTPException(status_code=503, detail="Model not loaded")
 
@@ -200,6 +208,11 @@ def _encode_with_oom_fallback(texts: list[str], batch_size: int) -> list[list[fl
     """
     import torch
 
+    with encode_lock:
+        return _encode_on_device_or_cpu(texts, batch_size, torch)
+
+
+def _encode_on_device_or_cpu(texts: list[str], batch_size: int, torch) -> list[list[float]]:
     try:
         with torch.no_grad():
             result = model.encode(
