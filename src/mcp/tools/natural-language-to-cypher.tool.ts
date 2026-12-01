@@ -3,14 +3,13 @@
  * Converts natural language queries to Cypher using OpenAI GPT-4
  */
 
-import { join } from 'path';
-
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
 import { NaturalLanguageToCypherService } from '../../core/embeddings/natural-language-to-cypher.service.js';
+import { resolveSchemaCachePath } from '../../core/utils/data-directory.js';
 import { Neo4jService } from '../../storage/neo4j/neo4j.service.js';
-import { TOOL_NAMES, TOOL_METADATA, FILE_PATHS, PROJECT_ID_DESCRIPTION } from '../constants.js';
+import { TOOL_NAMES, TOOL_METADATA, PROJECT_ID_DESCRIPTION } from '../constants.js';
 import {
   createEmptyResponse,
   createErrorResponse,
@@ -29,8 +28,7 @@ let naturalLanguageToCypherService: NaturalLanguageToCypherService | null = null
 export const initializeNaturalLanguageService = async (): Promise<void> => {
   try {
     const service = new NaturalLanguageToCypherService();
-    // Use same path as service-init.ts writes to (process.cwd())
-    const schemaPath = join(process.cwd(), FILE_PATHS.schemaOutput);
+    const schemaPath = resolveSchemaCachePath(process.env);
 
     await service.getOrCreateAssistant(schemaPath);
     naturalLanguageToCypherService = service;

@@ -18,7 +18,6 @@ export const MCP_SERVER_CONFIG = {
 // File Paths
 export const FILE_PATHS = {
   debugLog: 'debug-search.log',
-  schemaOutput: 'neo4j-apoc-schema.json',
   graphOutput: 'graph.json',
 } as const;
 

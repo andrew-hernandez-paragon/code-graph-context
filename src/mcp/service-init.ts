@@ -4,7 +4,7 @@
  */
 
 import fs from 'fs/promises';
-import { join } from 'path';
+import { dirname } from 'path';
 
 import {
   EmbeddingsService,
@@ -15,12 +15,13 @@ import {
   getEmbeddingModel,
 } from '../core/embeddings/embeddings.service.js';
 import { ProjectService } from '../core/projects/index.js';
+import { resolveSchemaCachePath } from '../core/utils/data-directory.js';
 import { toNumber } from '../core/utils/shared-utils.js';
 import { describeOldNeo4j, readNeo4jVersion, supportsProjectFilteredSearch } from '../storage/neo4j/neo4j-version.js';
 import { Neo4jService, QUERIES } from '../storage/neo4j/neo4j.service.js';
 import { rebuildVectorIndexesWithProjectFilter } from '../storage/neo4j/project-filter-index-migration.js';
 
-import { FILE_PATHS, LOG_CONFIG } from './constants.js';
+import { LOG_CONFIG } from './constants.js';
 import { STARTUP_RETRY_INTERVAL_MS, createNeo4jStartupService, retryInBackground } from './neo4j-startup.js';
 import { initializeNaturalLanguageService } from './tools/natural-language-to-cypher.tool.js';
 import { debugLog } from './utils.js';
@@ -476,7 +477,8 @@ const initializeNeo4jSchema = async (): Promise<void> => {
     // Dynamically discover what's actually in the graph
     const schema = projectId ? await discoverSchemaFromGraph(neo4jService, projectId) : null;
 
-    const schemaPath = join(process.cwd(), FILE_PATHS.schemaOutput);
+    const schemaPath = resolveSchemaCachePath(process.env);
+    await fs.mkdir(dirname(schemaPath), { recursive: true });
     await fs.writeFile(schemaPath, JSON.stringify(schema, null, LOG_CONFIG.jsonIndentation));
 
     await debugLog('Neo4j schema cached successfully', { schemaPath });
