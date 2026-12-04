@@ -3,7 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { readPackageVersion } from '../../core/utils/package-version.js';
-import { MCP_SERVER_CONFIG, SERVER_INSTRUCTIONS, TOOL_NAMES } from '../constants.js';
+import { MCP_SERVER_CONFIG, MEMORY_END_QUESTION, SERVER_INSTRUCTIONS, TOOL_NAMES } from '../constants.js';
 import { createMcpServer } from '../create-server.js';
 
 type ListedTool = Awaited<ReturnType<Client['listTools']>>['tools'][number];
@@ -72,6 +72,12 @@ describe('MCP server guidance, read through a client', () => {
     expect(description).toContain('will still be true after the current work merges');
     expect(description).toContain('give them expiresInHours, or write them to a plan file');
     expect(description).toContain('To replace older notes, pass supersedes with their ids');
+  });
+
+  it('words the end-of-task question once, with the bar it points to', () => {
+    expect(MEMORY_END_QUESTION).toBe(
+      'Before you finish: did this task reveal something the next agent could not see in the code, such as a hidden coupling, an undocumented invariant or a failure mode? If so, save it with session_save by the bar in its description; if not, say there is nothing to save.',
+    );
   });
 
   it('reports the package name and version', () => {
