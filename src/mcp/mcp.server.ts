@@ -87,15 +87,16 @@ const startServer = async (): Promise<void> => {
   await debugLog('Creating stdio transport', {});
   const transport = new StdioServerTransport();
 
-  // Add transport event logging
+  // The client owns this server through stdio: when its end of stdin closes, the client is gone
+  // (it exited or crashed), so shut down instead of running on as an orphan.
   process.stdin.on('close', async () => {
     await debugLog('STDIN closed - client disconnected', {});
-    await logServerStats('stdin-close');
+    await shutdown('stdin-close');
   });
 
   process.stdin.on('end', async () => {
     await debugLog('STDIN ended', {});
-    await logServerStats('stdin-end');
+    await shutdown('stdin-end');
   });
 
   process.stdin.on('error', async (err) => {
@@ -122,7 +123,11 @@ const startServer = async (): Promise<void> => {
 /**
  * Graceful shutdown handler
  */
+let shuttingDown = false;
 const shutdown = async (signal: string): Promise<void> => {
+  // stdin fires both 'end' and 'close'; stop watchers and the sidecar once.
+  if (shuttingDown) return;
+  shuttingDown = true;
   console.error(JSON.stringify({ level: 'info', message: `Received ${signal}, shutting down...` }));
   await logServerStats(`shutdown-${signal}`);
   try {
