@@ -64,6 +64,16 @@ describe('MCP server guidance, read through a client', () => {
     expect(SERVER_INSTRUCTIONS.split('\n').length).toBeLessThanOrEqual(30);
   });
 
+  it('states the note bar in the session_save description and keeps its mechanics', () => {
+    const description = tools.find((tool) => tool.name === 'session_save')?.description ?? '';
+    expect(description).toContain('Save a note only when all four hold');
+    expect(description).toContain('would cost a real trace to find again');
+    expect(description).toContain('how you found it');
+    expect(description).toContain('will still be true after the current work merges');
+    expect(description).toContain('give them expiresInHours, or write them to a plan file');
+    expect(description).toContain('To replace older notes, pass supersedes with their ids');
+  });
+
   it('reports the package name and version', () => {
     expect(client.getServerVersion()).toEqual({ name: 'code-graph-context', version: readPackageVersion() });
     expect(MCP_SERVER_CONFIG.version).toMatch(/^\d+\.\d+\.\d+/);
