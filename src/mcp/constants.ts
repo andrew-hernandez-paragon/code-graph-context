@@ -92,7 +92,7 @@ query_signals answers "what do we know about X" across code, notes and pheromone
 
 /** The question a harness asks when a task ends, worded once so every harness asks the same thing. */
 export const MEMORY_END_QUESTION =
-  'Before you finish: did this task reveal something the next agent could not see in the code, such as a hidden coupling, an undocumented invariant or a failure mode? If so, save it with session_save by the bar in its description; if not, say there is nothing to save.';
+  'Before you finish, one check for the next agent: did this task turn up something it could not see by reading the code, such as a hidden coupling, an undocumented invariant or a failure mode? If so, save it with session_save as one fact in a few lines (what it is, how you found it, why it matters), anchored with aboutPaths or aboutNodeIds. Skip what the code, the docs or an existing note already says, and anything true only for this task. Most tasks have nothing to save; then say so in one line.';
 
 /** What a harness tells an agent at session start when it cannot recall by the task text. */
 export const MEMORY_START_POINTER =
