@@ -76,7 +76,7 @@ describe('MCP server guidance, read through a client', () => {
 
   it('words the end-of-task question once, with the bar it points to', () => {
     expect(MEMORY_END_QUESTION).toBe(
-      'Before you finish: did this task reveal something the next agent could not see in the code, such as a hidden coupling, an undocumented invariant or a failure mode? If so, save it with session_save by the bar in its description; if not, say there is nothing to save.',
+      'Before you finish, one check for the next agent: did this task turn up something it could not see by reading the code, such as a hidden coupling, an undocumented invariant or a failure mode? If so, save it with session_save as one fact in a few lines (what it is, how you found it, why it matters), anchored with aboutPaths or aboutNodeIds. Skip what the code, the docs or an existing note already says, and anything true only for this task. Most tasks have nothing to save; then say so in one line.',
     );
   });
 
