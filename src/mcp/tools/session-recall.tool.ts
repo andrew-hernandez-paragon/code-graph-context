@@ -6,22 +6,16 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
-import { getNoteRecallFloor, UNCALIBRATED_RECALL_FLOOR } from '../../core/embeddings/embedding-config.js';
+import { UNCALIBRATED_RECALL_FLOOR } from '../../core/embeddings/embedding-config.js';
 import { EmbeddingsService } from '../../core/embeddings/embeddings.service.js';
-import {
-  changedPathsOf,
-  findMissingAnchorPaths,
-  fingerprintAnchorPaths,
-  missingPathsOf,
-} from '../../core/session/anchor-paths.js';
+import { findMissingAnchorPaths } from '../../core/session/anchor-paths.js';
 import { NOTE_CATEGORIES, NOTE_SEVERITIES } from '../../core/session/note-vocabulary.js';
 import { toNumberOrNull } from '../../core/utils/shared-utils.js';
 import { Neo4jService } from '../../storage/neo4j/neo4j.service.js';
 import { nearestNeighborsInProjects, runProjectFilteredSearch } from '../../storage/neo4j/project-vector-search.js';
 import { VECTOR_INDEXES } from '../../storage/neo4j/vector-indexes.js';
 import { TOOL_NAMES, TOOL_METADATA, PROJECT_ID_DESCRIPTION } from '../constants.js';
-import { ABOUT_NODES_COLUMN, NOTE_COLUMNS, NOTE_FILTERS, searchSessionNotes } from '../handlers/note-search.js';
-import { NOTE_ABOUT_NODES_CLAUSE } from '../handlers/session-note-query-clauses.js';
+import { NoteRecallService } from '../handlers/note-recall.service.js';
 import {
   createEmptyResponse,
   createErrorResponse,
@@ -107,30 +101,6 @@ export const GET_BOOKMARK_WORKING_SET_QUERY = `
   ORDER BY target.filePath, target.startLine
 `;
 
-/**
- * Filter-based (non-semantic) search for session notes.
- *
- * Used when no `query` is provided. Orders by lastValidated DESC then
- * createdAt DESC so freshly-revalidated old notes don't sink below
- * shallow new ones. Same supersededBy filter as the vector path.
- */
-export const FILTER_SEARCH_NOTES_QUERY = `
-  MATCH (n:SessionNote)
-  WHERE n.projectId IN $projectIds
-    AND ${NOTE_FILTERS}
-  WITH n
-  ORDER BY coalesce(n.lastValidated, n.createdAt) DESC,
-           n.createdAt DESC
-  LIMIT toInteger($limit)
-  ${NOTE_ABOUT_NODES_CLAUSE}
-
-  RETURN ${NOTE_COLUMNS},
-    null AS relevance,
-    ${ABOUT_NODES_COLUMN}
-  ORDER BY coalesce(n.lastValidated, n.createdAt) DESC,
-           n.createdAt DESC
-`;
-
 export const createSessionRecallTool = (server: McpServer): void => {
   server.registerTool(
     TOOL_NAMES.sessionRecall,
@@ -205,7 +175,6 @@ export const createSessionRecallTool = (server: McpServer): void => {
       includeBookmark,
     }) => {
       const neo4jService = new Neo4jService();
-      const minSimilarity = requestedMinSimilarity ?? getNoteRecallFloor();
       // Bookmark matching was not calibrated, so it keeps the long-standing floor.
       const bookmarkMinSimilarity = requestedMinSimilarity ?? UNCALIBRATED_RECALL_FLOOR;
 
@@ -320,75 +289,17 @@ export const createSessionRecallTool = (server: McpServer): void => {
           };
         }
 
-        // Fetch notes, semantic if query provided, filter-based otherwise
-        let rawNotes: any[];
-
-        const filters = {
-          category: category ?? null,
-          severity: severity ?? null,
-          sessionId: sessionId ?? null,
-          agentId: agentId ?? null,
-          sinceMs: null,
+        const notes = await new NoteRecallService(neo4jService).recallNotes({
+          projects: projectsResult.projects,
+          limit,
+          query: query && queryEmbedding ? { text: query, embedding: queryEmbedding } : undefined,
+          minSimilarity: requestedMinSimilarity,
+          category,
+          severity,
+          sessionId,
+          agentId,
           includeSuperseded,
-        };
-        if (query && queryEmbedding) {
-          rawNotes = await searchSessionNotes(neo4jService, {
-            projectIds: resolvedProjectIds,
-            codebaseProjectIds: projectsResult.projects
-              .filter((project) => project.kind === 'codebase')
-              .map((project) => project.projectId),
-            query,
-            queryEmbedding,
-            limit: Math.floor(limit),
-            minSimilarity,
-            minSimilarityRequested: requestedMinSimilarity !== undefined,
-            filters,
-          });
-        } else {
-          rawNotes = await neo4jService.run(FILTER_SEARCH_NOTES_QUERY, {
-            projectIds: resolvedProjectIds,
-            limit: Math.floor(limit),
-            ...filters,
-          });
-        }
-
-        const notes = await Promise.all(
-          rawNotes.map(async (row: any) => {
-            const aboutNodes = (row.aboutNodes ?? []).filter((n: any) => n?.id != null);
-
-            // IDs persisted on the note that no longer resolve to a current code node.
-            const aboutNodeIds: string[] = Array.isArray(row.aboutNodeIds) ? row.aboutNodeIds : [];
-            const foundIds = new Set<string>(aboutNodes.map((n: any) => n.id));
-            const staleAboutNodeIds = aboutNodeIds.filter((id) => !foundIds.has(id));
-
-            // Only the notes being returned are read from disk.
-            const aboutPaths: string[] = row.aboutPaths;
-            const fingerprints = await fingerprintAnchorPaths(aboutPaths);
-
-            return {
-              id: row.id,
-              projectId: row.projectId,
-              topic: row.topic,
-              content: row.content,
-              category: row.category,
-              severity: row.severity,
-              relevance: row.relevance != null ? Math.round(row.relevance * 1000) / 1000 : null,
-              rerankScore: row.rerankScore != null ? Math.round(row.rerankScore * 1000) / 1000 : null,
-              matchedBy: row.matchedBy ?? [],
-              agentId: row.agentId,
-              sessionId: row.sessionId,
-              createdAt: toNumberOrNull(row.createdAt),
-              expiresAt: toNumberOrNull(row.expiresAt),
-              lastValidated: toNumberOrNull(row.lastValidated),
-              supersededBy: row.supersededBy ?? null,
-              aboutNodes,
-              staleAboutNodeIds,
-              aboutPaths,
-              missingAboutPaths: missingPathsOf(fingerprints),
-              changedAboutPaths: changedPathsOf(fingerprints, row.aboutPathHashes),
-            };
-          }),
-        );
+        });
 
         const notesWithStaleRefs = notes.filter(
           (n) => n.staleAboutNodeIds.length > 0 || n.missingAboutPaths.length > 0 || n.changedAboutPaths.length > 0,

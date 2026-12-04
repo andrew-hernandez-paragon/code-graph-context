@@ -90,6 +90,14 @@ Memory (any project):
 
 query_signals answers "what do we know about X" across code, notes and pheromones in one call. The swarm_* tools coordinate several agents with tasks, pheromones and messages.`;
 
+/** The question a harness asks when a task ends, worded once so every harness asks the same thing. */
+export const MEMORY_END_QUESTION =
+  'Before you finish, one check for the next agent: did this task turn up something it could not see by reading the code, such as a hidden coupling, an undocumented invariant or a failure mode? If so, save it with session_save as one fact in a few lines (what it is, how you found it, why it matters), anchored with aboutPaths or aboutNodeIds. Skip what the code, the docs or an existing note already says, and anything true only for this task. Most tasks have nothing to save; then say so in one line.';
+
+/** What a harness tells an agent at session start when it cannot recall by the task text. */
+export const MEMORY_START_POINTER =
+  'Memory from earlier work is available through the code-graph-context MCP server (session_recall, session_save).\nBefore substantive work in an area, call session_recall with a query built from the task and the repository path as projectId.';
+
 /** projectId descriptions, worded once so every tool reads the same. */
 export const PROJECT_ID_DESCRIPTION = {
   any: 'Project id, name, or path. list_projects shows every project.',
@@ -252,6 +260,8 @@ Question polling: pass types=['question'] to find unanswered questions. Askers p
   [TOOL_NAMES.sessionSave]: {
     title: 'Session Save',
     description: `Remembers a discovery, decision or risk as a note, or saves your working state as a bookmark, in any project: codebase, directory or collection. The type is detected from the input. A note needs topic, content and category. A bookmark needs summary, taskContext and workingSetNodeIds or workingSetPaths; give both sets of fields to save a bookmark with a note.
+
+Save a note only when all four hold: (1) it is a discovered fact that would cost a real trace to find again, such as a hidden coupling, an undocumented invariant, an ordering constraint, a non-obvious failure mode or the reason for a workaround, and not something one file, a grep or search_codebase shows; (2) it is one fact, in one or two lines plus the path to read for the rest; (3) it is anchored; (4) it will still be true after the current work merges. Write what the fact is, how you found it, and why it matters (the failure it prevents). Do not save what the code, the docs or a recent note already says, or what you did ("implemented the drain, tests pass"). Run state, logs, review verdicts and briefs are not permanent notes: give them expiresInHours, or write them to a plan file.
 
 Anchor a note to what it is about with aboutNodeIds (ids from search_codebase) or aboutPaths (files and folders); session_recall then reports when an anchor has gone or changed. To replace older notes, pass supersedes with their ids: the new note stays current and each old note is marked superseded by it. A path inside a git repository that is not registered registers that repository as a directory project. Retrieve with session_recall.`,
     annotations: ADDS,

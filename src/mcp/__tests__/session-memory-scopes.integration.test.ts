@@ -3,11 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Neo4jService, QUERIES } from '../../storage/neo4j/neo4j.service.js';
 import { ANCHORED_NOTES_QUERY } from '../handlers/anchored-notes.js';
 import { CODE_NOTE_CANDIDATES_QUERY, NOTE_ROWS_QUERY, VECTOR_NOTE_CANDIDATES_QUERY } from '../handlers/note-search.js';
-import {
-  FILTER_SEARCH_NOTES_QUERY,
-  FIND_BOOKMARK_QUERY,
-  VECTOR_SEARCH_BOOKMARKS_QUERY,
-} from '../tools/session-recall.tool.js';
+import { FILTER_SEARCH_NOTES_QUERY } from '../handlers/note-recall.service.js';
+import { FIND_BOOKMARK_QUERY, VECTOR_SEARCH_BOOKMARKS_QUERY } from '../tools/session-recall.tool.js';
 import { CREATE_BOOKMARK_QUERY, CREATE_SESSION_NOTE_QUERY } from '../tools/session-save.tool.js';
 import { RECREATE_NOTE_ABOUT_EDGES_QUERY } from '../tools/session-update.tool.js';
 

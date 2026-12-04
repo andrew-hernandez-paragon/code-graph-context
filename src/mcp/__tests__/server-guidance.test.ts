@@ -3,7 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { readPackageVersion } from '../../core/utils/package-version.js';
-import { MCP_SERVER_CONFIG, SERVER_INSTRUCTIONS, TOOL_NAMES } from '../constants.js';
+import { MCP_SERVER_CONFIG, MEMORY_END_QUESTION, SERVER_INSTRUCTIONS, TOOL_NAMES } from '../constants.js';
 import { createMcpServer } from '../create-server.js';
 
 type ListedTool = Awaited<ReturnType<Client['listTools']>>['tools'][number];
@@ -62,6 +62,22 @@ describe('MCP server guidance, read through a client', () => {
 
   it('keeps the instructions short, since every client pays for them in every session', () => {
     expect(SERVER_INSTRUCTIONS.split('\n').length).toBeLessThanOrEqual(30);
+  });
+
+  it('states the note bar in the session_save description and keeps its mechanics', () => {
+    const description = tools.find((tool) => tool.name === 'session_save')?.description ?? '';
+    expect(description).toContain('Save a note only when all four hold');
+    expect(description).toContain('would cost a real trace to find again');
+    expect(description).toContain('how you found it');
+    expect(description).toContain('will still be true after the current work merges');
+    expect(description).toContain('give them expiresInHours, or write them to a plan file');
+    expect(description).toContain('To replace older notes, pass supersedes with their ids');
+  });
+
+  it('words the end-of-task question once, with the bar it points to', () => {
+    expect(MEMORY_END_QUESTION).toBe(
+      'Before you finish, one check for the next agent: did this task turn up something it could not see by reading the code, such as a hidden coupling, an undocumented invariant or a failure mode? If so, save it with session_save as one fact in a few lines (what it is, how you found it, why it matters), anchored with aboutPaths or aboutNodeIds. Skip what the code, the docs or an existing note already says, and anything true only for this task. Most tasks have nothing to save; then say so in one line.',
+    );
   });
 
   it('reports the package name and version', () => {
