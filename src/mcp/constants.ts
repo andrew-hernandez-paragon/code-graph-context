@@ -90,6 +90,14 @@ Memory (any project):
 
 query_signals answers "what do we know about X" across code, notes and pheromones in one call. The swarm_* tools coordinate several agents with tasks, pheromones and messages.`;
 
+/** The question a harness asks when a task ends, worded once so every harness asks the same thing. */
+export const MEMORY_END_QUESTION =
+  'Before you finish: did this task reveal something the next agent could not see in the code, such as a hidden coupling, an undocumented invariant or a failure mode? If so, save it with session_save by the bar in its description; if not, say there is nothing to save.';
+
+/** What a harness tells an agent at session start when it cannot recall by the task text. */
+export const MEMORY_START_POINTER =
+  'Memory from earlier work is available through the code-graph-context MCP server (session_recall, session_save).\nBefore substantive work in an area, call session_recall with a query built from the task and the repository path as projectId.';
+
 /** projectId descriptions, worded once so every tool reads the same. */
 export const PROJECT_ID_DESCRIPTION = {
   any: 'Project id, name, or path. list_projects shows every project.',

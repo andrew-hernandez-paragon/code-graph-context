@@ -4,8 +4,8 @@
  */
 
 import { getNoteRecallFloor } from '../../core/embeddings/embedding-config.js';
-import { changedPathsOf, fingerprintAnchorPaths, missingPathsOf } from '../../core/session/anchor-paths.js';
 import { Project } from '../../core/projects/index.js';
+import { changedPathsOf, fingerprintAnchorPaths, missingPathsOf } from '../../core/session/anchor-paths.js';
 import { toNumberOrNull } from '../../core/utils/shared-utils.js';
 import { Neo4jService } from '../../storage/neo4j/neo4j.service.js';
 

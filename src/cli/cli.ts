@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, renameSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
-import { Command } from 'commander';
+import { Command, InvalidArgumentError } from 'commander';
 
 import { getLocalEmbeddingModel } from '../core/embeddings/embedding-config.js';
 import { LEGACY_SIDECAR_VENV_DIR } from '../core/embeddings/embedding-server-launch.js';
@@ -18,12 +18,22 @@ import { resolveSidecarVenvDir, venvPythonPath } from '../core/embeddings/sideca
 import { ProjectDeletionService, ProjectService } from '../core/projects/index.js';
 import { resolveDataDirectory } from '../core/utils/data-directory.js';
 import { readPackageVersion } from '../core/utils/package-version.js';
+import { MEMORY_END_QUESTION } from '../mcp/constants.js';
 import { Neo4jConnection, getNeo4jConnection } from '../storage/neo4j/neo4j-connection.js';
 import { parseNeo4jVersion, supportsProjectFilteredSearch } from '../storage/neo4j/neo4j-version.js';
 import { Neo4jService } from '../storage/neo4j/neo4j.service.js';
 
 import { ProcessCommandRunner } from './command-runner.js';
 import { runEmbeddingsStart } from './embeddings-start.js';
+import { claimFirstRecall, readLinesNewestFirst } from './memory-hook-adapters.js';
+import { MEMORY_HOOK_EVENTS, MemoryHookEvent, runMemoryHook } from './memory-hook.js';
+import { isEmbeddingServerWarm, recallNotesFromGraph } from './memory-recall-adapters.js';
+import {
+  DEFAULT_MIN_RERANK_SCORE,
+  DEFAULT_RECALL_LIMIT,
+  DEFAULT_RECALL_TIMEOUT_MS,
+  runMemoryRecall,
+} from './memory-recall.js';
 import { Neo4jBoltClient, NodeMigrationFileSystem, SystemClock } from './migrate-from-docker-adapters.js';
 import { MigrateFromDockerOptions, runMigrateFromDocker } from './migrate-from-docker.js';
 import { createMigrationEnvironment } from './migration-environment.js';
@@ -909,8 +919,102 @@ project
     }
   });
 
+const memory = program.command('memory').description('Recall and save memory from an agent harness or hook');
+
+const DEFAULT_HOOK_TIMEOUT_MS = 8000;
+
+/** Memory commands run inside hooks: their stdout is the hook's answer, so nothing else may reach it. */
+const silenceConsole = (): void => {
+  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) console[method] = () => undefined;
+};
+
+/** Writes the text, then exits, because open Neo4j or embedding connections would keep the process alive. */
+const writeAndExit = (text: string): void => {
+  if (text) process.stdout.write(text, () => process.exit(0));
+  else process.exit(0);
+};
+
+const readStdin = async (): Promise<string> => {
+  if (process.stdin.isTTY) return '';
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString('utf8');
+};
+
+const parseCount = (value: string): number => {
+  const count = Number.parseInt(value, 10);
+  if (!Number.isInteger(count) || count < 1) throw new InvalidArgumentError('Expected a positive integer.');
+  return count;
+};
+
+interface MemoryRecallCommandOptions {
+  project: string;
+  query: string;
+  limit: number;
+  timeoutMs: number;
+  minRerankScore: number;
+  json?: boolean;
+}
+
+memory
+  .command('recall')
+  .description('Print the notes that match a task, ready to inject into an agent. Prints nothing when none match.')
+  .option('--project <project>', 'Project id, name or path (default: the current directory)', process.cwd())
+  .requiredOption('--query <text>', 'The task text to recall notes for')
+  .option('--limit <count>', 'Most notes to print', parseCount, DEFAULT_RECALL_LIMIT)
+  .option('--timeout-ms <ms>', 'Give up and print nothing after this long', parseCount, DEFAULT_RECALL_TIMEOUT_MS)
+  .option(
+    '--min-rerank-score <score>',
+    'Drop notes the reranker scores below this, from 0 to 1',
+    Number.parseFloat,
+    DEFAULT_MIN_RERANK_SCORE,
+  )
+  .option('--json', 'Print JSON instead of text')
+  .action(async (options: MemoryRecallCommandOptions) => {
+    silenceConsole();
+    let output = '';
+    await runMemoryRecall(
+      { ...options, json: options.json === true },
+      {
+        recallNotes: recallNotesFromGraph,
+        writeStdout: (text) => {
+          output += text;
+        },
+      },
+    );
+    writeAndExit(output);
+  });
+
+memory
+  .command('end-question')
+  .description('Print the question to ask an agent when its task ends')
+  .action(() => {
+    console.log(MEMORY_END_QUESTION);
+  });
+
+memory
+  .command('hook <event>')
+  .description(`Answer an agent harness hook from its stdin JSON: ${MEMORY_HOOK_EVENTS.join(', ')}. Fails open.`)
+  .option('--timeout-ms <ms>', 'Give up and print nothing after this long', parseCount, DEFAULT_HOOK_TIMEOUT_MS)
+  .action(async (event: string, options: { timeoutMs: number }) => {
+    silenceConsole();
+    if (!(MEMORY_HOOK_EVENTS as readonly string[]).includes(event)) {
+      process.stderr.write(`Unknown hook event '${event}'. Expected one of: ${MEMORY_HOOK_EVENTS.join(', ')}\n`);
+      process.exit(0);
+    }
+    const answer = runMemoryHook(event as MemoryHookEvent, await readStdin(), {
+      recallNotes: recallNotesFromGraph,
+      recallTimeoutMs: Math.floor(options.timeoutMs / 2),
+      claimFirstRecall,
+      readTranscriptLinesNewestFirst: readLinesNewestFirst,
+      isEmbeddingServerWarm,
+    });
+    const expired = new Promise<string>((resolve) => setTimeout(() => resolve(''), options.timeoutMs).unref());
+    writeAndExit(await Promise.race([answer, expired]));
+  });
+
 // Default action: start MCP server if no command given
-const knownCommands = ['init', 'status', 'stop', 'embeddings', 'migrate-from-docker', 'project', 'help'];
+const knownCommands = ['init', 'status', 'stop', 'embeddings', 'migrate-from-docker', 'project', 'memory', 'help'];
 const args = process.argv.slice(2);
 const hasCommand = args.some((arg) => knownCommands.includes(arg) || arg.startsWith('-'));
 
