@@ -252,6 +252,8 @@ Question polling: pass types=['question'] to find unanswered questions. Askers p
     title: 'Session Save',
     description: `Remembers a discovery, decision or risk as a note, or saves your working state as a bookmark, in any project: codebase, directory or collection. The type is detected from the input. A note needs topic, content and category. A bookmark needs summary, taskContext and workingSetNodeIds or workingSetPaths; give both sets of fields to save a bookmark with a note.
 
+Save a note only when all four hold: (1) it is a discovered fact that would cost a real trace to find again, such as a hidden coupling, an undocumented invariant, an ordering constraint, a non-obvious failure mode or the reason for a workaround, and not something one file, a grep or search_codebase shows; (2) it is one fact, in one or two lines plus the path to read for the rest; (3) it is anchored; (4) it will still be true after the current work merges. Write what the fact is, how you found it, and why it matters (the failure it prevents). Do not save what the code, the docs or a recent note already says, or what you did ("implemented the drain, tests pass"). Run state, logs, review verdicts and briefs are not permanent notes: give them expiresInHours, or write them to a plan file.
+
 Anchor a note to what it is about with aboutNodeIds (ids from search_codebase) or aboutPaths (files and folders); session_recall then reports when an anchor has gone or changed. To replace older notes, pass supersedes with their ids: the new note stays current and each old note is marked superseded by it. A path inside a git repository that is not registered registers that repository as a directory project. Retrieve with session_recall.`,
     annotations: ADDS,
   },
