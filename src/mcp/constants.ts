@@ -82,8 +82,8 @@ list_projects shows every project with its memory counts. create_project adds a 
 Code (codebases only): search_codebase finds code and returns node ids. Pass an id to traverse_from_node (callers with INCOMING, dependencies with OUTGOING), or to impact_analysis before changing shared code.
 
 Memory (any project):
-1. Before working in an area, call session_recall with a query. projectIds recalls a repository and a collection together.
-2. After a discovery, call session_save with topic, content and category. Anchor it with aboutNodeIds (from search_codebase) or aboutPaths (files).
+1. Before working in an area or designing a change, and when someone names a system or process, call session_recall with a query. projectIds recalls a repository and a collection together.
+2. When you learn something that would matter to someone working with the project and is not easy to get from reading it, call session_save with topic, content and category. Anchor it with aboutNodeIds (from search_codebase) or aboutPaths (files) when it is about code or files; a process or team fact goes unanchored in a collection.
 3. When recall reports staleAboutNodeIds, missingAboutPaths or changedAboutPaths, check the code, then session_update the note, or session_save a replacement with supersedes: [oldId].
 4. To resume later, session_save a bookmark (summary, taskContext, workingSetNodeIds or workingSetPaths), then session_recall with its sessionId.
 
@@ -91,11 +91,11 @@ query_signals answers "what do we know about X" across code, notes and pheromone
 
 /** The question a harness asks when a task ends, worded once so every harness asks the same thing. */
 export const MEMORY_END_QUESTION =
-  'Before you finish, one check for the next agent: did this task turn up something it could not see by reading the code, such as a hidden coupling, an undocumented invariant or a failure mode? If so, save it with session_save as one fact in a few lines (what it is, how you found it, why it matters), anchored with aboutPaths or aboutNodeIds. Skip what the code, the docs or an existing note already says, and anything true only for this task. Most tasks have nothing to save; then say so in one line.';
+  'Before you finish, one check for the next agent: did this work turn up something that would matter to someone working with this codebase or project and is not easy to get from reading it, such as a hidden coupling, an edge case, a measured profile, the reason for a decision or a process fact? If so, save it with session_save as one fact in a few lines (what it is, how you found it, why it matters), anchored with aboutPaths or aboutNodeIds when it is about code or files, else in a collection. Skip what the docs or an existing note already says, and anything true only for this task. If nothing qualifies, say so in one line.';
 
 /** What a harness tells an agent at session start when it cannot recall by the task text. */
 export const MEMORY_START_POINTER =
-  'Memory from earlier work is available through the code-graph-context MCP server (session_recall, session_save).\nBefore substantive work in an area, call session_recall with a query built from the task and the repository path as projectId.';
+  'Memory from earlier work is available through the code-graph-context MCP server (session_recall, session_save).\nBefore substantive work in an area or a design, call session_recall with a query built from the task; pass the repository path, plus any collection list_projects shows that fits, as projectIds.';
 
 /** projectId descriptions, worded once so every tool reads the same. */
 export const PROJECT_ID_DESCRIPTION = {
@@ -260,7 +260,7 @@ Question polling: pass types=['question'] to find unanswered questions. Askers p
     title: 'Session Save',
     description: `Remembers a discovery, decision or risk as a note, or saves your working state as a bookmark, in any project: codebase, directory or collection. The type is detected from the input. A note needs topic, content and category. A bookmark needs summary, taskContext and workingSetNodeIds or workingSetPaths; give both sets of fields to save a bookmark with a note.
 
-Save a note only when all four hold: (1) it is a discovered fact that would cost a real trace to find again, such as a hidden coupling, an undocumented invariant, an ordering constraint, a non-obvious failure mode or the reason for a workaround, and not something one file, a grep or search_codebase shows; (2) it is one fact, in one or two lines plus the path to read for the rest; (3) it is anchored; (4) it will still be true after the current work merges. Write what the fact is, how you found it, and why it matters (the failure it prevents). Do not save what the code, the docs or a recent note already says, or what you did ("implemented the drain, tests pass"). Run state, logs, review verdicts and briefs are not permanent notes: give them expiresInHours, or write them to a plan file.
+Save a note only when all four hold: (1) it would matter to someone working with the codebase or project and is not easy to get from reading it: for example a hidden coupling, an undocumented invariant, an ordering constraint, a failure mode or edge case, a measured performance profile, the reason for a decision or workaround (from a ticket, ADR, doc or thread), or a process or ownership fact; a fact the code shows counts only when finding it took real time or it orients a newcomer quickly; (2) it is one fact, in one or two lines plus the path or link to read for the rest; (3) it is anchored to the code or files it is about, or saved to a collection when none fit; (4) it will still be true after the current work merges. Write what the fact is, how you found it, and why it matters (the failure it prevents). Do not save what the docs or a recent note already says, or what you did ("implemented the drain, tests pass"). Run state, logs, review verdicts and briefs are not permanent notes: give them expiresInHours, or write them to a plan file.
 
 Anchor a note to what it is about with aboutNodeIds (ids from search_codebase) or aboutPaths (files and folders); session_recall then reports when an anchor has gone or changed. To replace older notes, pass supersedes with their ids: the new note stays current and each old note is marked superseded by it. A path inside a git repository that is not registered registers that repository as a directory project. Retrieve with session_recall.`,
     annotations: ADDS,

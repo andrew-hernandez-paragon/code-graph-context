@@ -45,49 +45,76 @@ const cursorToolUse = (name: string, input: Record<string, unknown> = {}) => ({
 });
 const cursorAnswer = { role: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } };
 
-describe('summarizing the last Claude Code task', () => {
-  it('counts the tool calls and file edits after the last prompt only', async () => {
+const claudeAsk = (timestamp?: string) => ({
+  ...claudePrompt(`Stop hook feedback:\n${MEMORY_END_QUESTION}`),
+  ...(timestamp ? { timestamp } : {}),
+});
+const none = { savedMemory: false, askedEndQuestion: false, lastAskedAt: null };
+
+describe('summarizing the work since memory was last dealt with (Claude Code)', () => {
+  it('counts every turn since the session began when the question was never asked', async () => {
     const activity = await summarize('claude', [
-      claudePrompt('earlier task'),
-      claudeToolUse('Write'),
-      claudeToolUse('Edit'),
-      claudePrompt('create a.txt with hi'),
+      claudePrompt('trace the retry path'),
       claudeToolUse('Read'),
       claudeToolResult,
+      claudePrompt('and the timeout'),
+      claudeToolUse('Grep'),
       claudeToolUse('Write', { file_path: '/repo/a.txt', content: 'hi' }),
       claudeToolResult,
       claudeAttachment,
       claudeAnswer,
     ]);
 
-    expect(activity).toEqual({ toolCalls: 2, fileEdits: 1, savedMemory: false, askedEndQuestion: false });
+    expect(activity).toEqual({ toolCalls: 3, fileEdits: 1, ...none });
   });
 
-  it('sees a session_save call through the MCP tool name', async () => {
+  it('counts across prompts only back to the last time the question was asked', async () => {
+    const activity = await summarize('claude', [
+      claudePrompt('earlier work'),
+      claudeToolUse('Edit'),
+      claudeAsk('2026-12-05T10:00:00.000Z'),
+      claudePrompt('profile the reader'),
+      claudeToolUse('Bash'),
+      claudePrompt('why is p99 high'),
+      claudeToolUse('Read'),
+    ]);
+
+    expect(activity).toEqual({
+      toolCalls: 2,
+      fileEdits: 0,
+      savedMemory: false,
+      askedEndQuestion: false,
+      lastAskedAt: Date.parse('2026-12-05T10:00:00.000Z'),
+    });
+  });
+
+  it('knows the question was just asked when nothing was done since', async () => {
+    const activity = await summarize('claude', [claudePrompt('x'), claudeToolUse('Edit'), claudeAsk(), claudeAnswer]);
+
+    expect(activity.askedEndQuestion).toBe(true);
+  });
+
+  it('counts only the work after the last note save, seen through the MCP tool name', async () => {
     const activity = await summarize('claude', [
       claudePrompt('trace the retry path'),
-      claudeToolUse('mcp__code-graph-context__session_save', { topic: 'x' }),
-    ]);
-
-    expect(activity.savedMemory).toBe(true);
-  });
-
-  it('does not take a tool result, a command, an interruption or a hook feedback row for a prompt', async () => {
-    const activity = await summarize('claude', [
-      claudePrompt('refactor the watcher'),
-      claudeToolUse('Read'),
-      claudeToolResult,
-      claudePrompt('<command-name>/model</command-name>'),
-      claudePrompt('[Request interrupted by user]'),
       claudeToolUse('Edit'),
-      claudePrompt(`Stop hook feedback:\n${MEMORY_END_QUESTION}`),
+      {
+        ...claudeToolUse('mcp__code-graph-context__session_save', { topic: 'x' }),
+        timestamp: '2026-12-05T11:00:00.000Z',
+      },
       claudeToolUse('Read'),
     ]);
 
-    expect(activity).toEqual({ toolCalls: 3, fileEdits: 1, savedMemory: false, askedEndQuestion: true });
+    expect(activity).toEqual({
+      toolCalls: 1,
+      fileEdits: 0,
+      savedMemory: true,
+      askedEndQuestion: false,
+      lastAskedAt: Date.parse('2026-12-05T11:00:00.000Z'),
+    });
   });
 
-  it('skips subagent rows and meta rows', async () => {
+  it('skips subagent rows, meta rows, tool results, commands and other prompts', async () => {
     const activity = await summarize('claude', [
       claudePrompt('review the change'),
       { ...claudeToolUse('Edit'), isSidechain: true },
@@ -96,10 +123,12 @@ describe('summarizing the last Claude Code task', () => {
         isMeta: true,
         message: { role: 'user', content: '<local-command-caveat>x</local-command-caveat>' },
       },
+      claudePrompt('<command-name>/model</command-name>'),
       claudeToolUse('Read'),
+      claudeToolResult,
     ]);
 
-    expect(activity).toEqual({ toolCalls: 1, fileEdits: 0, savedMemory: false, askedEndQuestion: false });
+    expect(activity).toEqual({ toolCalls: 1, fileEdits: 0, ...none });
   });
 
   it('ignores a line that is not JSON', async () => {
@@ -113,20 +142,23 @@ describe('summarizing the last Claude Code task', () => {
   });
 });
 
-describe('summarizing the last Cursor task', () => {
-  it('counts the tool calls and file edits after the last user query', async () => {
+describe('summarizing the work since memory was last dealt with (Cursor)', () => {
+  it('counts across user queries back to the last end question', async () => {
     const activity = await summarize('cursor', [
       cursorPrompt('earlier'),
-      cursorToolUse('Shell'),
+      cursorToolUse('Write'),
+      { role: 'user', message: { content: [{ type: 'text', text: MEMORY_END_QUESTION }] } },
       cursorPrompt('Create a file a.txt containing hi'),
+      cursorToolUse('Shell'),
+      cursorPrompt('now b.txt'),
       cursorToolUse('Write', { path: '/ws/a.txt', contents: 'hi' }),
       cursorAnswer,
     ]);
 
-    expect(activity).toEqual({ toolCalls: 1, fileEdits: 1, savedMemory: false, askedEndQuestion: false });
+    expect(activity).toEqual({ toolCalls: 2, fileEdits: 1, ...none });
   });
 
-  it('sees a session_save call through CallMcpTool and through a prefixed tool name', async () => {
+  it('stops at a session_save call through CallMcpTool and through a prefixed tool name', async () => {
     const viaServer = await summarize('cursor', [
       cursorPrompt('x'),
       cursorToolUse('CallMcpTool', { server: 'code-graph-context', toolName: 'session_save', arguments: {} }),
@@ -136,7 +168,7 @@ describe('summarizing the last Cursor task', () => {
     expect([viaServer.savedMemory, viaName.savedMemory]).toEqual([true, true]);
   });
 
-  it('knows the end question was already sent', async () => {
+  it('knows the end question was just sent', async () => {
     const activity = await summarize('cursor', [
       cursorPrompt('fix it'),
       cursorToolUse('StrReplace'),
@@ -149,16 +181,20 @@ describe('summarizing the last Cursor task', () => {
 });
 
 describe('deciding whether to ask the end question', () => {
-  const base = { toolCalls: 0, fileEdits: 0, savedMemory: false, askedEndQuestion: false };
+  const base = { toolCalls: 0, fileEdits: 0, savedMemory: false, askedEndQuestion: false, lastAskedAt: null };
+  const now = Date.parse('2026-12-05T12:00:00.000Z');
+  const minutesAgo = (m: number) => now - m * 60 * 1000;
 
   it.each([
     ['a chat with no tool calls', base, false],
-    ['four reads', { ...base, toolCalls: 4 }, false],
-    ['five tool calls', { ...base, toolCalls: 5 }, true],
+    ['nine reads', { ...base, toolCalls: 9 }, false],
+    ['ten reads with no edit, an investigation', { ...base, toolCalls: 10 }, true],
     ['one file edit', { ...base, toolCalls: 1, fileEdits: 1 }, true],
-    ['an edit that already saved a note', { ...base, toolCalls: 6, fileEdits: 2, savedMemory: true }, false],
-    ['a task that was already asked', { ...base, toolCalls: 6, fileEdits: 2, askedEndQuestion: true }, false],
+    ['work after an earlier save', { ...base, toolCalls: 12, savedMemory: true }, true],
+    ['nothing done since the question', { ...base, askedEndQuestion: true }, false],
+    ['asked 40 minutes ago', { ...base, toolCalls: 30, fileEdits: 3, lastAskedAt: minutesAgo(40) }, false],
+    ['asked 70 minutes ago', { ...base, toolCalls: 30, fileEdits: 3, lastAskedAt: minutesAgo(70) }, true],
   ])('%s', (_name, activity, expected) => {
-    expect(shouldAskEndQuestion(activity)).toBe(expected);
+    expect(shouldAskEndQuestion(activity, now)).toBe(expected);
   });
 });

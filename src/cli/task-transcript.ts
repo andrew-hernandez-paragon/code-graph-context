@@ -16,8 +16,11 @@ import { MEMORY_END_QUESTION } from '../mcp/constants.js';
 
 export type TranscriptFormat = 'claude' | 'cursor';
 
-/** A task with this many tool calls, or any file edit, is substantive. */
-export const SUBSTANTIVE_TOOL_CALLS = 5;
+/** Work with this many tool calls since the last ask or save, or any file edit, is substantive. */
+export const SUBSTANTIVE_TOOL_CALLS = 10;
+
+/** The question is asked at most once in this span, so a long session is asked per stretch of work. */
+export const END_QUESTION_COOLDOWN_MS = 60 * 60 * 1000;
 
 const FILE_EDIT_TOOLS: Record<TranscriptFormat, ReadonlySet<string>> = {
   claude: new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']),
@@ -29,8 +32,12 @@ const SESSION_SAVE_TOOL = 'session_save';
 export interface TaskActivity {
   toolCalls: number;
   fileEdits: number;
+  /** The scan stopped at a note save: the counts are the work after it. */
   savedMemory: boolean;
+  /** The question was asked and nothing was done since. */
   askedEndQuestion: boolean;
+  /** When memory was last dealt with (the question asked or a note saved), if the transcript records it. */
+  lastAskedAt: number | null;
 }
 
 interface ToolUse {
@@ -40,8 +47,8 @@ interface ToolUse {
 
 type TranscriptRow =
   | { kind: 'prompt' }
-  | { kind: 'hookFeedback'; text: string }
-  | { kind: 'toolUses'; toolUses: ToolUse[] }
+  | { kind: 'hookFeedback'; text: string; at: number | null }
+  | { kind: 'toolUses'; toolUses: ToolUse[]; at: number | null }
   | { kind: 'other' };
 
 const OTHER: TranscriptRow = { kind: 'other' };
@@ -71,23 +78,28 @@ const textOf = (content: unknown): string =>
 const NOT_A_PROMPT_PREFIXES = ['<command-', '<local-command', '[Request interrupted'];
 const HOOK_FEEDBACK_PREFIX = 'Stop hook feedback:';
 
+const timeOf = (row: JsonRecord): number | null => {
+  const at = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : NaN;
+  return Number.isNaN(at) ? null : at;
+};
+
 const classifyClaudeRow = (row: JsonRecord): TranscriptRow => {
   if (row.isSidechain === true) return OTHER;
   const content = contentOf(row);
-  if (row.type === 'assistant') return { kind: 'toolUses', toolUses: toolUsesOf(content) };
+  if (row.type === 'assistant') return { kind: 'toolUses', toolUses: toolUsesOf(content), at: timeOf(row) };
   if (row.type !== 'user' || row.isMeta === true) return OTHER;
   if (Array.isArray(content) && content.some((block) => isRecord(block) && block.type === 'tool_result')) return OTHER;
   const text = textOf(content);
-  if (text.startsWith(HOOK_FEEDBACK_PREFIX)) return { kind: 'hookFeedback', text };
+  if (text.startsWith(HOOK_FEEDBACK_PREFIX)) return { kind: 'hookFeedback', text, at: timeOf(row) };
   return NOT_A_PROMPT_PREFIXES.some((prefix) => text.startsWith(prefix)) ? OTHER : { kind: 'prompt' };
 };
 
 const classifyCursorRow = (row: JsonRecord): TranscriptRow => {
   const content = contentOf(row);
-  if (row.role === 'assistant') return { kind: 'toolUses', toolUses: toolUsesOf(content) };
+  if (row.role === 'assistant') return { kind: 'toolUses', toolUses: toolUsesOf(content), at: null };
   if (row.role !== 'user') return OTHER;
   const text = textOf(content);
-  return text.includes(MEMORY_END_QUESTION) ? { kind: 'hookFeedback', text } : { kind: 'prompt' };
+  return text.includes(MEMORY_END_QUESTION) ? { kind: 'hookFeedback', text, at: timeOf(row) } : { kind: 'prompt' };
 };
 
 const classifyRow = (format: TranscriptFormat, line: string): TranscriptRow => {
@@ -104,30 +116,50 @@ const classifyRow = (format: TranscriptFormat, line: string): TranscriptRow => {
 const savesMemory = (toolUse: ToolUse): boolean =>
   toolUse.name.endsWith(SESSION_SAVE_TOOL) || toolUse.input.toolName === SESSION_SAVE_TOOL;
 
-/** Counts the last task's work. `linesNewestFirst` yields the transcript's lines from the end. */
+/**
+ * Counts the work since the agent last dealt with memory: since the end
+ * question was last asked or a note was saved, across however many prompts
+ * that spans, so a chatty session is asked once per stretch of work and not
+ * after every turn. `linesNewestFirst` yields the transcript's lines from the end.
+ */
 export const summarizeLastTask = async (
   format: TranscriptFormat,
   linesNewestFirst: AsyncIterable<string>,
 ): Promise<TaskActivity> => {
-  const activity: TaskActivity = { toolCalls: 0, fileEdits: 0, savedMemory: false, askedEndQuestion: false };
+  const activity: TaskActivity = {
+    toolCalls: 0,
+    fileEdits: 0,
+    savedMemory: false,
+    askedEndQuestion: false,
+    lastAskedAt: null,
+  };
   for await (const line of linesNewestFirst) {
     const row = classifyRow(format, line);
-    if (row.kind === 'prompt') break;
-    if (row.kind === 'hookFeedback') {
-      activity.askedEndQuestion ||= row.text.includes(MEMORY_END_QUESTION);
-    } else if (row.kind === 'toolUses') {
-      for (const toolUse of row.toolUses) {
-        activity.toolCalls += 1;
-        if (FILE_EDIT_TOOLS[format].has(toolUse.name)) activity.fileEdits += 1;
-        if (savesMemory(toolUse)) activity.savedMemory = true;
-      }
+    if (row.kind === 'hookFeedback' && row.text.includes(MEMORY_END_QUESTION)) {
+      activity.askedEndQuestion = activity.toolCalls === 0;
+      activity.lastAskedAt = row.at;
+      break;
+    }
+    if (row.kind !== 'toolUses') continue;
+    if (row.toolUses.some(savesMemory)) {
+      activity.savedMemory = true;
+      activity.lastAskedAt = row.at;
+      break;
+    }
+    for (const toolUse of row.toolUses) {
+      activity.toolCalls += 1;
+      if (FILE_EDIT_TOOLS[format].has(toolUse.name)) activity.fileEdits += 1;
     }
   }
   return activity;
 };
 
-/** Ask when the task changed a file or used several tools, saved nothing, and has not been asked already. */
-export const shouldAskEndQuestion = (activity: TaskActivity): boolean =>
+/**
+ * Ask when the work since memory was last dealt with (the last ask or save)
+ * changed a file or used several tools, reading and investigating counting as
+ * much as editing, and memory was not dealt with within the cooldown.
+ */
+export const shouldAskEndQuestion = (activity: TaskActivity, now: number = Date.now()): boolean =>
   (activity.fileEdits > 0 || activity.toolCalls >= SUBSTANTIVE_TOOL_CALLS) &&
-  !activity.savedMemory &&
-  !activity.askedEndQuestion;
+  !activity.askedEndQuestion &&
+  (activity.lastAskedAt === null || now - activity.lastAskedAt >= END_QUESTION_COOLDOWN_MS);

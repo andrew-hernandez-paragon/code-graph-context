@@ -67,7 +67,8 @@ describe('MCP server guidance, read through a client', () => {
   it('states the note bar in the session_save description and keeps its mechanics', () => {
     const description = tools.find((tool) => tool.name === 'session_save')?.description ?? '';
     expect(description).toContain('Save a note only when all four hold');
-    expect(description).toContain('would cost a real trace to find again');
+    expect(description).toContain('would matter to someone working with the codebase or project');
+    expect(description).toContain('saved to a collection when none fit');
     expect(description).toContain('how you found it');
     expect(description).toContain('will still be true after the current work merges');
     expect(description).toContain('give them expiresInHours, or write them to a plan file');
@@ -75,9 +76,10 @@ describe('MCP server guidance, read through a client', () => {
   });
 
   it('words the end-of-task question once, with the bar it points to', () => {
-    expect(MEMORY_END_QUESTION).toBe(
-      'Before you finish, one check for the next agent: did this task turn up something it could not see by reading the code, such as a hidden coupling, an undocumented invariant or a failure mode? If so, save it with session_save as one fact in a few lines (what it is, how you found it, why it matters), anchored with aboutPaths or aboutNodeIds. Skip what the code, the docs or an existing note already says, and anything true only for this task. Most tasks have nothing to save; then say so in one line.',
-    );
+    expect(MEMORY_END_QUESTION).toContain('would matter to someone working with this codebase or project');
+    expect(MEMORY_END_QUESTION).toContain('how you found it, why it matters');
+    expect(MEMORY_END_QUESTION).toContain('else in a collection');
+    expect(MEMORY_END_QUESTION).not.toMatch(/[\u2013\u2014]/);
   });
 
   it('reports the package name and version', () => {
