@@ -89,6 +89,14 @@ Memory (any project):
 
 query_signals answers "what do we know about X" across code, notes and pheromones in one call. The swarm_* tools coordinate several agents with tasks, pheromones and messages.`;
 
+/**
+ * Set to `off` by a program that runs agents and handles their memory itself, such as an
+ * orchestrator that picks the notes each agent starts with and turns its findings into notes.
+ * The memory hooks then print nothing, so they neither nudge its agents nor add a turn after
+ * the reply the program reads.
+ */
+export const MEMORY_HOOKS_ENV = 'CODE_GRAPH_CONTEXT_MEMORY_HOOKS';
+
 /** The question a harness asks when a task ends, worded once so every harness asks the same thing. */
 export const MEMORY_END_QUESTION =
   'Before you finish, one check for the next agent: did this work turn up something that would matter to someone working with this codebase or project and is not easy to get from reading it, such as a hidden coupling, an edge case, a measured profile, the reason for a decision or a process fact? If so, save it with session_save as one fact in a few lines (what it is, how you found it, why it matters), anchored with aboutPaths or aboutNodeIds when it is about code or files, else in a collection. Skip what the docs or an existing note already says, and anything true only for this task. If nothing qualifies, say so in one line.';

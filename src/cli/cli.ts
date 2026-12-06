@@ -18,7 +18,7 @@ import { resolveSidecarVenvDir, venvPythonPath } from '../core/embeddings/sideca
 import { ProjectDeletionService, ProjectService } from '../core/projects/index.js';
 import { resolveDataDirectory } from '../core/utils/data-directory.js';
 import { readPackageVersion } from '../core/utils/package-version.js';
-import { MEMORY_END_QUESTION } from '../mcp/constants.js';
+import { MEMORY_END_QUESTION, MEMORY_HOOKS_ENV } from '../mcp/constants.js';
 import { Neo4jConnection, getNeo4jConnection } from '../storage/neo4j/neo4j-connection.js';
 import { parseNeo4jVersion, supportsProjectFilteredSearch } from '../storage/neo4j/neo4j-version.js';
 import { Neo4jService } from '../storage/neo4j/neo4j.service.js';
@@ -1008,6 +1008,7 @@ memory
       claimFirstRecall,
       readTranscriptLinesNewestFirst: readLinesNewestFirst,
       isEmbeddingServerWarm,
+      quiet: process.env[MEMORY_HOOKS_ENV] === 'off',
     });
     const expired = new Promise<string>((resolve) => setTimeout(() => resolve(''), options.timeoutMs).unref());
     writeAndExit(await Promise.race([answer, expired]));

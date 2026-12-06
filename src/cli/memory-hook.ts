@@ -40,6 +40,8 @@ export interface MemoryHookDependencies extends Pick<MemoryRecallDependencies, '
   readTranscriptLinesNewestFirst: (transcriptPath: string) => AsyncIterable<string>;
   /** Whether the local embedding server answers; null when embeddings do not use one. */
   isEmbeddingServerWarm: () => Promise<boolean | null>;
+  /** The program running this agent handles its memory and asked the hooks to stay quiet. */
+  quiet: boolean;
 }
 
 interface HookInput {
@@ -92,6 +94,7 @@ export const runMemoryHook = async (
   stdin: string,
   dependencies: MemoryHookDependencies,
 ): Promise<string> => {
+  if (dependencies.quiet) return '';
   try {
     const input: HookInput = stdin.trim() ? JSON.parse(stdin) : {};
     if ((input.cursor_version !== undefined) !== event.startsWith('cursor-')) return '';

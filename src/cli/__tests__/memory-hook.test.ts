@@ -108,6 +108,7 @@ const harness = (overrides: Partial<MemoryHookDependencies> & { transcript?: str
     claimFirstRecall: async (sessionId) => !claimed.has(sessionId) && !!claimed.add(sessionId),
     readTranscriptLinesNewestFirst,
     isEmbeddingServerWarm: async () => true,
+    quiet: false,
     ...overrides,
   };
   return { dependencies, recallNotes, readTranscriptLinesNewestFirst };
@@ -298,6 +299,21 @@ describe('memory hook cursor-stop', () => {
 });
 
 describe('memory hook input handling', () => {
+  it('prints nothing for any event when the program running the agent handles its memory', async () => {
+    const claude = harness({ quiet: true, transcript: claudeWorkTranscript });
+    const cursor = harness({ quiet: true, transcript: cursorWorkTranscript });
+
+    const outputs = [
+      await runMemoryHook('claude-prompt-submit', CLAUDE_PROMPT_SUBMIT, claude.dependencies),
+      await runMemoryHook('claude-stop', CLAUDE_STOP, claude.dependencies),
+      await runMemoryHook('cursor-session-start', CURSOR_SESSION_START, cursor.dependencies),
+      await runMemoryHook('cursor-stop', CURSOR_STOP, cursor.dependencies),
+    ];
+
+    expect(outputs).toEqual(['', '', '', '']);
+    expect(claude.recallNotes).not.toHaveBeenCalled();
+  });
+
   it.each(['', 'not json', '[]'])('prints nothing for the stdin %j', async (stdin) => {
     const { dependencies } = harness();
 
