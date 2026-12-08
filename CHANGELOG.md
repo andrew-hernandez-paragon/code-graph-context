@@ -17,6 +17,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The `session_save` description states the note bar**: a discovered fact that would cost a real trace to find again, one fact, anchored, still true after the work merges; what, how found, why it matters; run state and briefs take `expiresInHours` or go to a plan file.
 
+## [5.10.0] - Memory at Task Edges - 2026-12-08
+
+### Added
+
+- **`code-graph-context memory` commands for harnesses.** `memory recall` prints the notes for a task through the same search as `session_recall` and fails open, so a hook never blocks a prompt. `memory end-question` prints the shared end-of-task question. `memory hook <claude-prompt-submit|claude-stop|cursor-session-start|cursor-stop>` answers Claude Code and Cursor hook input: it recalls notes from the first prompt and asks the end question only after substantive work (10 or more tool calls, or any file edit, since memory was last dealt with), at most once an hour.
+- **`CODE_GRAPH_CONTEXT_MEMORY_HOOKS=off`** makes every hook event print nothing, for a program that picks its agents' notes itself and must not get an extra turn after the reply it reads.
+
+### Changed
+
+- **`session_save` states when a note is worth saving.** One fact that matters to someone working with the project and is not easy to get from reading it, anchored, still true after the work merges and not likely to change soon. Recall first, and update or supersede a note that already covers it. Run state, logs, verdicts and briefs take `expiresInHours`.
+- **The end-of-task question says most work finds nothing new**, asks for a recall before a save, and rules out a status, the current version or what only this task needed. In one week of the earlier wording, saves rose from about 5 a day to 40, many of them duplicates or facts that went stale within hours.
+
+### Fixed
+
+- **The server exits when its client closes stdin.** Every client that exited left an orphaned server behind (13 found on one machine); it now shuts down once, stopping watchers and the embedding sidecar.
+- **The graph schema cache lives in the data directory**, `CGC_DATA_DIR` or `~/.local/share/code-graph-context`. It was written to the working directory, so agents committed `neo4j-apoc-schema.json` with their work.
+- **The embedding sidecar's `/health` answers during embeds.** It ran a full encode and waited behind every embed, so a busy sidecar looked dead; it now answers from the warmup's dimensions (2 ms during a 3.3 s embed), and embeds run in the thread pool one at a time.
+
 ## [5.9.0] - Watcher and Blast Radius - 2026-11-10
 
 After upgrading, run one full parse of each project. The parser writes different edges, and a graph that drifted under the old watcher is only repaired by a full parse.
