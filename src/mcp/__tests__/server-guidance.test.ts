@@ -71,6 +71,7 @@ describe('MCP server guidance, read through a client', () => {
     expect(description).toContain('saved to a collection when none fit');
     expect(description).toContain('how you found it');
     expect(description).toContain('will still be true after the current work merges');
+    expect(description).toContain('not likely to change soon');
     expect(description).toContain('give them expiresInHours, or write them to a plan file');
     expect(description).toContain('To replace older notes, pass supersedes with their ids');
   });
@@ -79,6 +80,8 @@ describe('MCP server guidance, read through a client', () => {
     expect(MEMORY_END_QUESTION).toContain('would matter to someone working with this codebase or project');
     expect(MEMORY_END_QUESTION).toContain('how you found it, why it matters');
     expect(MEMORY_END_QUESTION).toContain('else in a collection');
+    expect(MEMORY_END_QUESTION).toContain('session_recall it first');
+    expect(MEMORY_END_QUESTION).toContain('likely to change soon');
     expect(MEMORY_END_QUESTION).not.toMatch(/[\u2013\u2014]/);
   });
 
