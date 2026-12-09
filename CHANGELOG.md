@@ -5,17 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [5.10.1] - Cursor Question Spacing - 2026-12-09
+
+### Fixed
+
+- **Cursor no longer asks the end question after every turn that edits a file.** Cursor transcripts carry no timestamps, so the hour gap between asks never applied. Cursor now asks at a chat's first substantive stop, then again only after 15 more user prompts; Claude Code keeps the hour gap. Replayed over a real 19-prompt Cursor chat: 4 asks before, 1 now.
+- **Correcting a note with `session_update` counts as dealing with memory**, like a save, so the question does not follow it.
 
 ### Added
 
-- **`code-graph-context memory recall --project <path or id> --query <text>`** prints the notes that match a task as a short block an agent can read: topic, the fact, anchors, note id. It calls the same note search as `session_recall`. It prints nothing when no note matches, and it exits 0 with no output when Neo4j or the embedding server is down or the call passes `--timeout-ms` (default 5000), so a hook never blocks a session. `--json` prints JSON; `--limit` caps the notes; `--min-rerank-score` (default 0.01) drops notes the reranker scores as unrelated, because the search itself returns its top notes for any query.
-- **`code-graph-context memory end-question`** prints the one question a harness asks when a task ends, taken from `MEMORY_END_QUESTION` in `src/mcp/constants.ts`.
-- **`code-graph-context memory hook <event>`** answers an agent harness hook from its stdin JSON. Events: `claude-prompt-submit` (notes for the first prompt of a Claude Code session), `claude-stop` and `cursor-stop` (the end question, only when the task edited a file or made five or more tool calls, saved no note, and was not already asked), `cursor-session-start` (a pointer to memory). Every error prints nothing and exits 0.
-
-### Changed
-
-- **The `session_save` description states the note bar**: a discovered fact that would cost a real trace to find again, one fact, anchored, still true after the work merges; what, how found, why it matters; run state and briefs take `expiresInHours` or go to a plan file.
+- **`CODE_GRAPH_CONTEXT_END_QUESTION_TURNS=<n>`** spaces asks by n user prompts in every harness; **`CODE_GRAPH_CONTEXT_END_QUESTION_COOLDOWN_MINUTES=<n>`** spaces them by a gap in minutes. A value that is not a positive number is ignored.
 
 ## [5.10.0] - Memory at Task Edges - 2026-12-08
 

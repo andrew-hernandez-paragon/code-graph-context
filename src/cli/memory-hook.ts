@@ -19,7 +19,13 @@ import {
   recallNotesOrNone,
   type MemoryRecallDependencies,
 } from './memory-recall.js';
-import { shouldAskEndQuestion, summarizeLastTask, type TranscriptFormat } from './task-transcript.js';
+import {
+  endQuestionSpacingFor,
+  shouldAskEndQuestion,
+  summarizeLastTask,
+  type EndQuestionSpacing,
+  type TranscriptFormat,
+} from './task-transcript.js';
 
 export const MEMORY_HOOK_EVENTS = [
   'claude-prompt-submit',
@@ -42,6 +48,8 @@ export interface MemoryHookDependencies extends Pick<MemoryRecallDependencies, '
   isEmbeddingServerWarm: () => Promise<boolean | null>;
   /** The program running this agent handles its memory and asked the hooks to stay quiet. */
   quiet: boolean;
+  /** How often the end question may come back for a harness; defaults to the built-in spacing. */
+  endQuestionSpacing?: (format: TranscriptFormat) => EndQuestionSpacing;
 }
 
 interface HookInput {
@@ -68,7 +76,10 @@ const endQuestionAsked = async (
   dependencies: MemoryHookDependencies,
 ): Promise<boolean> =>
   typeof transcriptPath === 'string' &&
-  shouldAskEndQuestion(await summarizeLastTask(format, dependencies.readTranscriptLinesNewestFirst(transcriptPath)));
+  shouldAskEndQuestion(
+    await summarizeLastTask(format, dependencies.readTranscriptLinesNewestFirst(transcriptPath)),
+    (dependencies.endQuestionSpacing ?? ((harness) => endQuestionSpacingFor(harness, {})))(format),
+  );
 
 const recallForPrompt = async (input: HookInput, dependencies: MemoryHookDependencies): Promise<string> => {
   if (!input.session_id || !input.cwd || !input.prompt?.trim()) return '';

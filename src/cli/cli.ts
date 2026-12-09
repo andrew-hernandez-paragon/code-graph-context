@@ -55,6 +55,7 @@ import { NativeNeo4jProvider, createNativeNeo4jProvider } from './neo4j-native.j
 import { Neo4jProviderName, readProviderRecord, writeProviderRecord } from './neo4j-provider-record.js';
 import { ProjectDeleteOptions, confirmOnTerminal, runProjectDelete } from './project-delete.js';
 import { selectNeo4jProvider } from './select-neo4j-provider.js';
+import { endQuestionSpacingFor } from './task-transcript.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -1009,6 +1010,7 @@ memory
       readTranscriptLinesNewestFirst: readLinesNewestFirst,
       isEmbeddingServerWarm,
       quiet: process.env[MEMORY_HOOKS_ENV] === 'off',
+      endQuestionSpacing: (format) => endQuestionSpacingFor(format, process.env),
     });
     const expired = new Promise<string>((resolve) => setTimeout(() => resolve(''), options.timeoutMs).unref());
     writeAndExit(await Promise.race([answer, expired]));

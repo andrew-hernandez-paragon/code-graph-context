@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { MEMORY_END_QUESTION } from '../../mcp/constants.js';
-import { shouldAskEndQuestion, summarizeLastTask, type TranscriptFormat } from '../task-transcript.js';
+import {
+  endQuestionSpacingFor,
+  shouldAskEndQuestion,
+  summarizeLastTask,
+  type EndQuestionSpacing,
+  type TranscriptFormat,
+} from '../task-transcript.js';
 
 async function* newestFirst(rows: unknown[]): AsyncGenerator<string> {
   for (const row of [...rows].reverse()) yield typeof row === 'string' ? row : JSON.stringify(row);
@@ -44,12 +50,12 @@ const cursorToolUse = (name: string, input: Record<string, unknown> = {}) => ({
   message: { content: [{ type: 'tool_use', name, input }] },
 });
 const cursorAnswer = { role: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } };
+const cursorEndQuestion = { role: 'user', message: { content: [{ type: 'text', text: MEMORY_END_QUESTION }] } };
 
 const claudeAsk = (timestamp?: string) => ({
   ...claudePrompt(`Stop hook feedback:\n${MEMORY_END_QUESTION}`),
   ...(timestamp ? { timestamp } : {}),
 });
-const none = { savedMemory: false, askedEndQuestion: false, lastAskedAt: null };
 
 describe('summarizing the work since memory was last dealt with (Claude Code)', () => {
   it('counts every turn since the session began when the question was never asked', async () => {
@@ -65,7 +71,15 @@ describe('summarizing the work since memory was last dealt with (Claude Code)', 
       claudeAnswer,
     ]);
 
-    expect(activity).toEqual({ toolCalls: 3, fileEdits: 1, ...none });
+    expect(activity).toEqual({
+      toolCalls: 3,
+      fileEdits: 1,
+      savedMemory: false,
+      askedEndQuestion: false,
+      lastAskedAt: null,
+      promptsSinceLastAsk: 2,
+      askedBefore: false,
+    });
   });
 
   it('counts across prompts only back to the last time the question was asked', async () => {
@@ -85,6 +99,8 @@ describe('summarizing the work since memory was last dealt with (Claude Code)', 
       savedMemory: false,
       askedEndQuestion: false,
       lastAskedAt: Date.parse('2026-12-05T10:00:00.000Z'),
+      promptsSinceLastAsk: 2,
+      askedBefore: true,
     });
   });
 
@@ -111,6 +127,8 @@ describe('summarizing the work since memory was last dealt with (Claude Code)', 
       savedMemory: true,
       askedEndQuestion: false,
       lastAskedAt: Date.parse('2026-12-05T11:00:00.000Z'),
+      promptsSinceLastAsk: 0,
+      askedBefore: false,
     });
   });
 
@@ -128,7 +146,15 @@ describe('summarizing the work since memory was last dealt with (Claude Code)', 
       claudeToolResult,
     ]);
 
-    expect(activity).toEqual({ toolCalls: 1, fileEdits: 0, ...none });
+    expect(activity).toEqual({
+      toolCalls: 1,
+      fileEdits: 0,
+      savedMemory: false,
+      askedEndQuestion: false,
+      lastAskedAt: null,
+      promptsSinceLastAsk: 1,
+      askedBefore: false,
+    });
   });
 
   it('ignores a line that is not JSON', async () => {
@@ -147,7 +173,7 @@ describe('summarizing the work since memory was last dealt with (Cursor)', () =>
     const activity = await summarize('cursor', [
       cursorPrompt('earlier'),
       cursorToolUse('Write'),
-      { role: 'user', message: { content: [{ type: 'text', text: MEMORY_END_QUESTION }] } },
+      cursorEndQuestion,
       cursorPrompt('Create a file a.txt containing hi'),
       cursorToolUse('Shell'),
       cursorPrompt('now b.txt'),
@@ -155,7 +181,15 @@ describe('summarizing the work since memory was last dealt with (Cursor)', () =>
       cursorAnswer,
     ]);
 
-    expect(activity).toEqual({ toolCalls: 2, fileEdits: 1, ...none });
+    expect(activity).toEqual({
+      toolCalls: 2,
+      fileEdits: 1,
+      savedMemory: false,
+      askedEndQuestion: false,
+      lastAskedAt: null,
+      promptsSinceLastAsk: 2,
+      askedBefore: true,
+    });
   });
 
   it('stops at a session_save call through CallMcpTool and through a prefixed tool name', async () => {
@@ -168,12 +202,26 @@ describe('summarizing the work since memory was last dealt with (Cursor)', () =>
     expect([viaServer.savedMemory, viaName.savedMemory]).toEqual([true, true]);
   });
 
+  it('stops at a session_update call, which also deals with memory', async () => {
+    const activity = await summarize('cursor', [
+      cursorPrompt('earlier'),
+      cursorToolUse('StrReplace'),
+      cursorToolUse('CallDynamicTool', { namespace: 'code-graph-context', toolName: 'session_update', arguments: {} }),
+      cursorPrompt('next'),
+      cursorToolUse('Read'),
+    ]);
+
+    expect(activity.savedMemory).toBe(true);
+    expect(activity.fileEdits).toBe(0);
+    expect(activity.promptsSinceLastAsk).toBe(1);
+  });
+
   it('knows the end question was just sent', async () => {
     const activity = await summarize('cursor', [
       cursorPrompt('fix it'),
       cursorToolUse('StrReplace'),
       cursorAnswer,
-      { role: 'user', message: { content: [{ type: 'text', text: MEMORY_END_QUESTION }] } },
+      cursorEndQuestion,
     ]);
 
     expect(activity.askedEndQuestion).toBe(true);
@@ -181,20 +229,93 @@ describe('summarizing the work since memory was last dealt with (Cursor)', () =>
 });
 
 describe('deciding whether to ask the end question', () => {
-  const base = { toolCalls: 0, fileEdits: 0, savedMemory: false, askedEndQuestion: false, lastAskedAt: null };
+  const base = {
+    toolCalls: 0,
+    fileEdits: 0,
+    savedMemory: false,
+    askedEndQuestion: false,
+    lastAskedAt: null,
+    promptsSinceLastAsk: 0,
+    askedBefore: false,
+  };
   const now = Date.parse('2026-12-05T12:00:00.000Z');
   const minutesAgo = (m: number) => now - m * 60 * 1000;
+  const hour: EndQuestionSpacing = { kind: 'time', ms: 60 * 60 * 1000 };
+  const fifteenTurns: EndQuestionSpacing = { kind: 'turns', count: 15 };
 
   it.each([
-    ['a chat with no tool calls', base, false],
-    ['nine reads', { ...base, toolCalls: 9 }, false],
-    ['ten reads with no edit, an investigation', { ...base, toolCalls: 10 }, true],
-    ['one file edit', { ...base, toolCalls: 1, fileEdits: 1 }, true],
-    ['work after an earlier save', { ...base, toolCalls: 12, savedMemory: true }, true],
-    ['nothing done since the question', { ...base, askedEndQuestion: true }, false],
-    ['asked 40 minutes ago', { ...base, toolCalls: 30, fileEdits: 3, lastAskedAt: minutesAgo(40) }, false],
-    ['asked 70 minutes ago', { ...base, toolCalls: 30, fileEdits: 3, lastAskedAt: minutesAgo(70) }, true],
-  ])('%s', (_name, activity, expected) => {
-    expect(shouldAskEndQuestion(activity, now)).toBe(expected);
+    ['a chat with no tool calls', base, hour, false],
+    ['nine reads', { ...base, toolCalls: 9 }, hour, false],
+    ['ten reads with no edit, an investigation', { ...base, toolCalls: 10 }, hour, true],
+    ['one file edit', { ...base, toolCalls: 1, fileEdits: 1 }, hour, true],
+    ['work after an earlier save', { ...base, toolCalls: 12, savedMemory: true }, hour, true],
+    ['nothing done since the question', { ...base, askedEndQuestion: true }, hour, false],
+    ['asked 40 minutes ago', { ...base, toolCalls: 30, fileEdits: 3, lastAskedAt: minutesAgo(40) }, hour, false],
+    ['asked 70 minutes ago', { ...base, toolCalls: 30, fileEdits: 3, lastAskedAt: minutesAgo(70) }, hour, true],
+    [
+      'an edit in a chat never asked, at its first stop (turns)',
+      { ...base, fileEdits: 1, toolCalls: 1, promptsSinceLastAsk: 1 },
+      fifteenTurns,
+      true,
+    ],
+    [
+      'an edit, three prompts since the last ask (turns)',
+      { ...base, fileEdits: 1, toolCalls: 1, promptsSinceLastAsk: 3, askedBefore: true },
+      fifteenTurns,
+      false,
+    ],
+    [
+      'an edit, fifteen prompts since the last ask (turns)',
+      { ...base, fileEdits: 1, toolCalls: 1, promptsSinceLastAsk: 15, askedBefore: true },
+      fifteenTurns,
+      true,
+    ],
+    [
+      'an edit, three prompts since the last save (turns)',
+      { ...base, fileEdits: 1, toolCalls: 1, promptsSinceLastAsk: 3, savedMemory: true },
+      fifteenTurns,
+      false,
+    ],
+    ['fifteen prompts but no work (turns)', { ...base, toolCalls: 2, promptsSinceLastAsk: 15 }, fifteenTurns, false],
+    [
+      'ten reads and fifteen prompts, asked just now, not timed (turns)',
+      { ...base, toolCalls: 10, lastAskedAt: now, promptsSinceLastAsk: 15, askedBefore: true },
+      fifteenTurns,
+      true,
+    ],
+  ])('%s', (_name, activity, spacing, expected) => {
+    expect(shouldAskEndQuestion(activity, spacing, now)).toBe(expected);
+  });
+});
+
+describe('choosing the spacing of the end question', () => {
+  it('spaces Claude Code asks by an hour and Cursor asks by fifteen prompts when nothing is set', () => {
+    expect(endQuestionSpacingFor('claude', {})).toEqual({ kind: 'time', ms: 60 * 60 * 1000 });
+    expect(endQuestionSpacingFor('cursor', {})).toEqual({ kind: 'turns', count: 15 });
+  });
+
+  it('puts every harness on prompts when the turns variable is set', () => {
+    const env = { CODE_GRAPH_CONTEXT_END_QUESTION_TURNS: '5' };
+    expect(endQuestionSpacingFor('claude', { CODE_GRAPH_CONTEXT_END_QUESTION_TURNS: '0.5' })).toEqual({
+      kind: 'turns',
+      count: 1,
+    });
+    expect(endQuestionSpacingFor('claude', env)).toEqual({ kind: 'turns', count: 5 });
+    expect(endQuestionSpacingFor('cursor', env)).toEqual({ kind: 'turns', count: 5 });
+  });
+
+  it('puts every harness on a gap when the cooldown variable is set', () => {
+    const env = { CODE_GRAPH_CONTEXT_END_QUESTION_COOLDOWN_MINUTES: '20' };
+    expect(endQuestionSpacingFor('claude', env)).toEqual({ kind: 'time', ms: 20 * 60 * 1000 });
+    expect(endQuestionSpacingFor('cursor', env)).toEqual({ kind: 'time', ms: 20 * 60 * 1000 });
+  });
+
+  it('ignores values that are not positive numbers and keeps the default', () => {
+    const env = {
+      CODE_GRAPH_CONTEXT_END_QUESTION_TURNS: 'many',
+      CODE_GRAPH_CONTEXT_END_QUESTION_COOLDOWN_MINUTES: '-3',
+    };
+    expect(endQuestionSpacingFor('cursor', env)).toEqual({ kind: 'turns', count: 15 });
+    expect(endQuestionSpacingFor('claude', env)).toEqual({ kind: 'time', ms: 60 * 60 * 1000 });
   });
 });

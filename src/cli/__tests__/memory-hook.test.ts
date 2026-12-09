@@ -267,11 +267,44 @@ describe('memory hook cursor-session-start', () => {
 
 describe('memory hook cursor-stop', () => {
   it('sends the end question as a follow-up when the task edited a file and saved nothing', async () => {
-    const { dependencies } = harness({ transcript: cursorWorkTranscript });
+    const { dependencies } = harness({
+      transcript: cursorWorkTranscript,
+      endQuestionSpacing: () => ({ kind: 'turns', count: 1 }),
+    });
 
     const output = await runMemoryHook('cursor-stop', CURSOR_STOP, dependencies);
 
     expect(JSON.parse(output)).toEqual({ followup_message: MEMORY_END_QUESTION });
+  });
+
+  it('asks at the first edited turn of a chat that was never asked, with the default spacing', async () => {
+    const { dependencies } = harness({ transcript: cursorWorkTranscript });
+
+    expect(JSON.parse(await runMemoryHook('cursor-stop', CURSOR_STOP, dependencies))).toEqual({
+      followup_message: MEMORY_END_QUESTION,
+    });
+  });
+
+  it('waits for fifteen user prompts after an ask by default, so the next edited turn sends nothing', async () => {
+    const asked = JSON.stringify({ role: 'user', message: { content: [{ type: 'text', text: MEMORY_END_QUESTION }] } });
+    const { dependencies } = harness({ transcript: [asked, ...cursorWorkTranscript] });
+
+    expect(await runMemoryHook('cursor-stop', CURSOR_STOP, dependencies)).toBe('');
+  });
+
+  it('asks once the default fifteen prompts have passed since the last ask', async () => {
+    const prompt = (n: number) =>
+      JSON.stringify({
+        role: 'user',
+        message: { content: [{ type: 'text', text: `<user_query>\nprompt ${n}\n</user_query>` }] },
+      });
+    const asked = JSON.stringify({ role: 'user', message: { content: [{ type: 'text', text: MEMORY_END_QUESTION }] } });
+    const transcript = [asked, ...Array.from({ length: 14 }, (_, index) => prompt(index)), ...cursorWorkTranscript];
+    const { dependencies } = harness({ transcript });
+
+    expect(JSON.parse(await runMemoryHook('cursor-stop', CURSOR_STOP, dependencies))).toEqual({
+      followup_message: MEMORY_END_QUESTION,
+    });
   });
 
   it('prints nothing on a follow-up loop, an aborted run, or a task without work', async () => {
