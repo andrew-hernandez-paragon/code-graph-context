@@ -36,6 +36,8 @@ export interface RecalledProjectNotes {
 
 export interface MemoryRecallDependencies {
   recallNotes: (input: { project: string; query: string; limit: number }) => Promise<RecalledProjectNotes>;
+  /** Records which notes were injected, so unused notes can be found later. Optional: recall works without it. */
+  markRecalled?: (noteIds: string[]) => Promise<void>;
   writeStdout: (text: string) => void;
 }
 
@@ -102,7 +104,7 @@ const NO_NOTES: RecalledProjectNotes = { project: { projectId: '', name: '' }, n
 /** The notes for a query, or none when anything goes wrong or takes longer than timeoutMs. */
 export const recallNotesOrNone = async (
   input: { project: string; query: string; limit: number; timeoutMs: number; minRerankScore: number },
-  dependencies: Pick<MemoryRecallDependencies, 'recallNotes'>,
+  dependencies: Pick<MemoryRecallDependencies, 'recallNotes' | 'markRecalled'>,
 ): Promise<RecalledProjectNotes> => {
   if (input.query.trim().length === 0) return NO_NOTES;
   try {
@@ -110,10 +112,15 @@ export const recallNotesOrNone = async (
       dependencies.recallNotes({ project: input.project, query: input.query, limit: input.limit }),
       input.timeoutMs,
     );
-    return {
-      ...recalled,
-      notes: recalled.notes.filter((note) => note.rerankScore === null || note.rerankScore >= input.minRerankScore),
-    };
+    const notes = recalled.notes.filter(
+      (note) => note.rerankScore === null || note.rerankScore >= input.minRerankScore,
+    );
+    if (dependencies.markRecalled && notes.length > 0) {
+      await withTimeout(dependencies.markRecalled(notes.map((note) => note.id)), input.timeoutMs).catch(
+        () => undefined,
+      );
+    }
+    return { ...recalled, notes };
   } catch {
     return NO_NOTES;
   }

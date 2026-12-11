@@ -39,7 +39,7 @@ export type MemoryHookEvent = (typeof MEMORY_HOOK_EVENTS)[number];
 /** Long pasted prompts are cut: the opening of a task says what it is about. */
 const PROMPT_QUERY_MAX_CHARS = 2000;
 
-export interface MemoryHookDependencies extends Pick<MemoryRecallDependencies, 'recallNotes'> {
+export interface MemoryHookDependencies extends Pick<MemoryRecallDependencies, 'recallNotes' | 'markRecalled'> {
   recallTimeoutMs: number;
   /** True for the first call with a session id, false for every later one. */
   claimFirstRecall: (sessionId: string) => Promise<boolean>;

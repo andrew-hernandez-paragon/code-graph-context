@@ -15,6 +15,7 @@ import { Neo4jService } from '../../storage/neo4j/neo4j.service.js';
 import { TOOL_NAMES, TOOL_METADATA, PROJECT_ID_DESCRIPTION } from '../constants.js';
 import { SessionAnchorService } from '../handlers/session-anchor.service.js';
 import { saveSessionNoteChunks } from '../handlers/session-note-chunks.js';
+import { NOTE_MAX_CONTENT_CHARS, noteShapeWarnings } from '../handlers/session-save-request.js';
 import { createErrorResponse, createSuccessResponse, findProjectOrError, debugLog } from '../utils.js';
 
 const FIND_NOTE_ANCHORS_QUERY = `
@@ -148,6 +149,12 @@ export const createSessionUpdateTool = (server: McpServer): void => {
       const supersededByProvided = Object.prototype.hasOwnProperty.call(args, 'supersededBy');
       const supersededBy = supersededByProvided ? (args.supersededBy ?? null) : null;
 
+      if (content != null && content.length > NOTE_MAX_CONTENT_CHARS) {
+        return createErrorResponse(
+          `content is ${content.length} characters; a note holds at most ${NOTE_MAX_CONTENT_CHARS}. Keep one fact and put the detail in a file the note names in aboutPaths. Nothing was changed.`,
+        );
+      }
+
       const neo4jService = new Neo4jService();
 
       try {
@@ -259,6 +266,7 @@ export const createSessionUpdateTool = (server: McpServer): void => {
               unresolvedAboutNodeIds: anchors.unresolvedNodeIds,
               missingAboutPaths: anchors.missingPaths,
               reEmbedded,
+              ...(content != null && { warnings: noteShapeWarnings({ content }) }),
               lastValidated: toNumber(updated.lastValidated),
               note: {
                 topic: updated.topic,

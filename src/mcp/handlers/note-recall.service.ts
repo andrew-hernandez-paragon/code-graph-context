@@ -6,11 +6,19 @@
 import { getNoteRecallFloor } from '../../core/embeddings/embedding-config.js';
 import { Project } from '../../core/projects/index.js';
 import { changedPathsOf, fingerprintAnchorPaths, missingPathsOf } from '../../core/session/anchor-paths.js';
+import { debugLog } from '../../core/utils/file-utils.js';
 import { toNumberOrNull } from '../../core/utils/shared-utils.js';
 import { Neo4jService } from '../../storage/neo4j/neo4j.service.js';
 
 import { ABOUT_NODES_COLUMN, NOTE_COLUMNS, NOTE_FILTERS, searchSessionNotes } from './note-search.js';
 import { NOTE_ABOUT_NODES_CLAUSE } from './session-note-query-clauses.js';
+
+/** Records that notes were shown to an agent. Only the recall paths write this; nothing reads it during recall. */
+export const MARK_NOTES_RECALLED_QUERY = `
+  UNWIND $noteIds AS noteId
+  MATCH (n:SessionNote {id: noteId})
+  SET n.lastRecalledAt = timestamp()
+`;
 
 /**
  * Filter-based (non-semantic) search for session notes.
@@ -113,6 +121,19 @@ export class NoteRecallService {
       : await this.neo4jService.run(FILTER_SEARCH_NOTES_QUERY, { projectIds, limit, ...filters });
 
     return Promise.all(rows.map((row) => this.toRecalledNote(row)));
+  }
+
+  /**
+   * Stamps lastRecalledAt on notes a caller actually showed an agent, so notes nobody uses can be found and retired.
+   * Never throws: recording use must not fail a recall.
+   */
+  async markRecalled(noteIds: readonly string[]): Promise<void> {
+    if (noteIds.length === 0) return;
+    try {
+      await this.neo4jService.run(MARK_NOTES_RECALLED_QUERY, { noteIds: [...new Set(noteIds)] });
+    } catch (error) {
+      await debugLog('Recording note recall failed', { error: String(error) });
+    }
   }
 
   private async toRecalledNote(row: any): Promise<RecalledNote> {

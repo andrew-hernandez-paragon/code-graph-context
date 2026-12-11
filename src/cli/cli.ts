@@ -27,13 +27,19 @@ import { ProcessCommandRunner } from './command-runner.js';
 import { runEmbeddingsStart } from './embeddings-start.js';
 import { claimFirstRecall, readLinesNewestFirst } from './memory-hook-adapters.js';
 import { MEMORY_HOOK_EVENTS, MemoryHookEvent, runMemoryHook } from './memory-hook.js';
-import { isEmbeddingServerWarm, recallNotesFromGraph } from './memory-recall-adapters.js';
+import {
+  isEmbeddingServerWarm,
+  listDurableNotesFromGraph,
+  markNotesRecalledInGraph,
+  recallNotesFromGraph,
+} from './memory-recall-adapters.js';
 import {
   DEFAULT_MIN_RERANK_SCORE,
   DEFAULT_RECALL_LIMIT,
   DEFAULT_RECALL_TIMEOUT_MS,
   runMemoryRecall,
 } from './memory-recall.js';
+import { DEFAULT_UNUSED_DAYS, runMemoryUnused } from './memory-unused.js';
 import { Neo4jBoltClient, NodeMigrationFileSystem, SystemClock } from './migrate-from-docker-adapters.js';
 import { MigrateFromDockerOptions, runMigrateFromDocker } from './migrate-from-docker.js';
 import { createMigrationEnvironment } from './migration-environment.js';
@@ -978,6 +984,31 @@ memory
       { ...options, json: options.json === true },
       {
         recallNotes: recallNotesFromGraph,
+        markRecalled: markNotesRecalledInGraph,
+        writeStdout: (text) => {
+          output += text;
+        },
+      },
+    );
+    writeAndExit(output);
+  });
+
+memory
+  .command('unused')
+  .description(
+    'List durable notes no recall has shown and nobody has revalidated for a while, and notes with no embedding. Changes nothing.',
+  )
+  .option('--project <project>', 'Project id, name or path (default: every project)')
+  .option('--days <count>', 'Unused for at least this many days', parseCount, DEFAULT_UNUSED_DAYS)
+  .option('--json', 'Print JSON instead of text')
+  .action(async (options: { project?: string; days: number; json?: boolean }) => {
+    silenceConsole();
+    let output = '';
+    await runMemoryUnused(
+      { project: options.project ?? null, days: options.days, json: options.json === true },
+      {
+        listDurableNotes: listDurableNotesFromGraph,
+        now: Date.now,
         writeStdout: (text) => {
           output += text;
         },
@@ -1005,6 +1036,7 @@ memory
     }
     const answer = runMemoryHook(event as MemoryHookEvent, await readStdin(), {
       recallNotes: recallNotesFromGraph,
+      markRecalled: markNotesRecalledInGraph,
       recallTimeoutMs: Math.floor(options.timeoutMs / 2),
       claimFirstRecall,
       readTranscriptLinesNewestFirst: readLinesNewestFirst,

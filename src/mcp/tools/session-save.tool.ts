@@ -15,7 +15,7 @@ import { Neo4jService } from '../../storage/neo4j/neo4j.service.js';
 import { TOOL_NAMES, TOOL_METADATA, PROJECT_ID_DESCRIPTION } from '../constants.js';
 import { SessionAnchorService } from '../handlers/session-anchor.service.js';
 import { saveSessionNoteChunks } from '../handlers/session-note-chunks.js';
-import { parseSaveRequest } from '../handlers/session-save-request.js';
+import { noteShapeWarnings, parseSaveRequest } from '../handlers/session-save-request.js';
 import { createErrorResponse, createSuccessResponse, findOrRegisterProjectOrError, debugLog } from '../utils.js';
 
 export const CREATE_BOOKMARK_QUERY = `
@@ -306,6 +306,14 @@ export const createSessionSaveTool = (server: McpServer): void => {
             await debugLog('Note chunk embedding failed; parent note was saved', { error: String(chunkErr), noteId });
           }
 
+          const warnings = [
+            ...noteShapeWarnings(noteInput),
+            ...(hasEmbedding
+              ? []
+              : [
+                  'The note was saved without an embedding, so search by meaning cannot find it. Check that the embedding server is running, then call session_update with the same content to embed it.',
+                ]),
+          ];
           result.note = {
             noteId,
             topic: noteInput.topic,
@@ -323,6 +331,7 @@ export const createSessionSaveTool = (server: McpServer): void => {
             ...(noteInput.supersedes.length > 0 && {
               supersedes: { marked: noteRows[0].markedIds, notFound: noteRows[0].notFoundIds },
             }),
+            ...(warnings.length > 0 && { warnings }),
           };
         }
 

@@ -289,7 +289,8 @@ export const createSessionRecallTool = (server: McpServer): void => {
           };
         }
 
-        const notes = await new NoteRecallService(neo4jService).recallNotes({
+        const noteRecall = new NoteRecallService(neo4jService);
+        const notes = await noteRecall.recallNotes({
           projects: projectsResult.projects,
           limit,
           query: query && queryEmbedding ? { text: query, embedding: queryEmbedding } : undefined,
@@ -300,6 +301,7 @@ export const createSessionRecallTool = (server: McpServer): void => {
           agentId,
           includeSuperseded,
         });
+        await noteRecall.markRecalled(notes.filter((note) => note.supersededBy == null).map((note) => note.id));
 
         const notesWithStaleRefs = notes.filter(
           (n) => n.staleAboutNodeIds.length > 0 || n.missingAboutPaths.length > 0 || n.changedAboutPaths.length > 0,

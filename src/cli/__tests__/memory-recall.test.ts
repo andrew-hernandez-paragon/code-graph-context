@@ -117,6 +117,33 @@ describe('memory recall', () => {
     expect(stdout).not.toContain('id: note_low');
   });
 
+  it('records as recalled only the notes it printed', async () => {
+    const markRecalled = vi.fn(async () => undefined);
+    await runMemoryRecall(options, {
+      recallNotes: async () => ({
+        project,
+        notes: [note({ id: 'note_low', rerankScore: 0.004 }), note({ id: 'note_high', rerankScore: 0.413 })],
+      }),
+      markRecalled,
+      writeStdout: () => undefined,
+    });
+
+    expect(markRecalled).toHaveBeenCalledWith(['note_high']);
+  });
+
+  it('still prints the notes when recording the recall fails', async () => {
+    let stdout = '';
+    await runMemoryRecall(options, {
+      recallNotes: async () => ({ project, notes: [note({ id: 'note_high' })] }),
+      markRecalled: async () => {
+        throw new Error('Neo4j is down');
+      },
+      writeStdout: (text) => (stdout += text),
+    });
+
+    expect(stdout).toContain('id: note_high');
+  });
+
   it('prints JSON with the anchors and scores, and an empty list when nothing matches', async () => {
     const found = await run({ json: true }, async () => ({ project, notes: [note({})] }));
     const none = await run({ json: true }, async () => ({ project, notes: [] }));

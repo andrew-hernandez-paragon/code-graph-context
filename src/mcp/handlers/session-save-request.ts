@@ -78,10 +78,36 @@ const parseBookmark = (args: SaveRequestArgs): Validated<BookmarkSaveInput> => {
   };
 };
 
+/** The session-start hook shows each note's topic and only this much of its content. */
+export const NOTE_SHOWN_CHARS = 320;
+/** A durable note longer than this is a document: the rest belongs in a file the note points to. */
+export const NOTE_MAX_CONTENT_CHARS = 1200;
+
+/** The first sentence, or the whole text when it has no sentence break. */
+const firstSentenceOf = (content: string): string => {
+  const text = content.replace(/\s+/g, ' ').trim();
+  const end = text.search(/[.!?](\s|$)/);
+  return end === -1 ? text : text.slice(0, end + 1);
+};
+
+/** Advice on a saved note's shape that does not block the save. */
+export const noteShapeWarnings = (note: Pick<NoteSaveInput, 'content'>): string[] =>
+  firstSentenceOf(note.content).length > NOTE_SHOWN_CHARS
+    ? [
+        `The first sentence is longer than ${NOTE_SHOWN_CHARS} characters, and the session-start hook shows only that much. Update the note with session_update so it opens with the fact in one short sentence.`,
+      ]
+    : [];
+
 const parseNote = (args: SaveRequestArgs): Validated<NoteSaveInput> => {
   if (!args.topic) return { success: false, error: 'topic is required when saving a note.' };
   if (!args.content) return { success: false, error: 'content is required when saving a note.' };
   if (!args.category) return { success: false, error: 'category is required when saving a note.' };
+  if (args.expiresInHours == null && args.content.length > NOTE_MAX_CONTENT_CHARS) {
+    return {
+      success: false,
+      error: `content is ${args.content.length} characters; a note without expiresInHours holds at most ${NOTE_MAX_CONTENT_CHARS}. Keep one fact (what it is, why it matters, where to read more) and put the detail in a file the note names in aboutPaths. Nothing was saved.`,
+    };
+  }
   return {
     success: true,
     value: {

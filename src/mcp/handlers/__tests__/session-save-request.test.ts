@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseSaveRequest, type SaveRequestArgs } from '../session-save-request.js';
+import {
+  NOTE_MAX_CONTENT_CHARS,
+  noteShapeWarnings,
+  parseSaveRequest,
+  type SaveRequestArgs,
+} from '../session-save-request.js';
 
 const args = (overrides: Partial<SaveRequestArgs>): SaveRequestArgs => ({
   type: 'auto',
@@ -100,5 +105,25 @@ describe('parseSaveRequest', () => {
     const parsed = parseSaveRequest(args({ ...bookmarkFields, ...noteFields, supersedes: ['note_old'] }));
 
     expect(parsed.success && parsed.request.kind === 'both' && parsed.request.note.supersedes).toEqual(['note_old']);
+  });
+});
+
+describe('note shape', () => {
+  const long = 'x'.repeat(NOTE_MAX_CONTENT_CHARS + 1);
+
+  it('refuses a durable note longer than the limit and says how to fix it', () => {
+    const parsed = parseSaveRequest(args({ ...noteFields, content: long }));
+
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) expect(parsed.error).toContain('aboutPaths');
+  });
+
+  it('accepts a long note that expires, since run state is not durable memory', () => {
+    expect(parseSaveRequest(args({ ...noteFields, content: long, expiresInHours: 24 })).success).toBe(true);
+  });
+
+  it('warns when the first sentence is longer than the hook shows, and not otherwise', () => {
+    expect(noteShapeWarnings({ content: `${'word '.repeat(80)}end. Short tail.` })).toHaveLength(1);
+    expect(noteShapeWarnings({ content: 'The retry cap is five. '.concat('More detail. '.repeat(40)) })).toEqual([]);
   });
 });
