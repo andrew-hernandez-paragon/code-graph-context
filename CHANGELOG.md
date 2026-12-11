@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.11.0] - Note Upkeep - 2026-12-10
+
+### Added
+
+- **`code-graph-context memory unused`** lists durable notes that no recall has shown and nobody has revalidated for 28 days (`--days` to change), plus notes saved without an embedding, which search by meaning can never return. It changes nothing; retire a note with `session_update` and `supersededBy`. `--project` limits it to one project, `--json` prints JSON.
+- **Recalls are recorded.** `session_recall` and the session-start hook stamp `lastRecalledAt` on the notes they show, so unused notes can be found. Recording never fails a recall.
+
+### Changed
+
+- **`session_save` refuses a durable note over 1,200 characters**, and says to keep one fact and put the detail in a file the note names. Notes with `expiresInHours` are exempt. `session_update` applies the same limit to new content.
+- **`session_save` warns** when a note's first sentence is longer than 320 characters, because the session-start hook shows only that much of each note, and when the note got no embedding. A grooming pass on 2026-12-10 found notes of up to 7,700 characters whose fact the hook never showed, and seven notes with no embedding.
+
 ## [5.10.1] - Cursor Question Spacing - 2026-12-09
 
 ### Fixed
