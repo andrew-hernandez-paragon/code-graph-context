@@ -6,6 +6,7 @@
 import { getNoteRecallFloor } from '../../core/embeddings/embedding-config.js';
 import { Project } from '../../core/projects/index.js';
 import { changedPathsOf, fingerprintAnchorPaths, missingPathsOf } from '../../core/session/anchor-paths.js';
+import { PROCEDURE_CATEGORY } from '../../core/session/note-vocabulary.js';
 import { debugLog } from '../../core/utils/file-utils.js';
 import { toNumberOrNull } from '../../core/utils/shared-utils.js';
 import { Neo4jService } from '../../storage/neo4j/neo4j.service.js';
@@ -52,6 +53,8 @@ export interface NoteRecallRequest {
   /** Floor on the (1 + cosine) / 2 scale; the embedding model's calibrated floor when omitted. */
   minSimilarity?: number;
   category?: string;
+  /** Leave out notes of this category. */
+  excludeCategory?: string;
   severity?: string;
   sessionId?: string;
   agentId?: string;
@@ -97,6 +100,7 @@ export class NoteRecallService {
     const projectIds = request.projects.map((project) => project.projectId);
     const filters = {
       category: request.category ?? null,
+      excludeCategory: request.excludeCategory ?? null,
       severity: request.severity ?? null,
       sessionId: request.sessionId ?? null,
       agentId: request.agentId ?? null,
@@ -121,6 +125,23 @@ export class NoteRecallService {
       : await this.neo4jService.run(FILTER_SEARCH_NOTES_QUERY, { projectIds, limit, ...filters });
 
     return Promise.all(rows.map((row) => this.toRecalledNote(row)));
+  }
+
+  /**
+   * A project's procedure notes, which every agent in it needs whatever the task: the closest to the query when one
+   * is given, with no similarity floor so they always come back, otherwise the most recently validated.
+   */
+  async recallProcedureNotes(input: {
+    projects: Project[];
+    limit: number;
+    query?: { text: string; embedding: number[] };
+  }): Promise<RecalledNote[]> {
+    return this.recallNotes({
+      projects: input.projects,
+      limit: input.limit,
+      category: PROCEDURE_CATEGORY,
+      ...(input.query ? { query: input.query, minSimilarity: 0 } : {}),
+    });
   }
 
   /**

@@ -110,6 +110,7 @@ describe.skipIf(process.env.CGC_NEO4J_WRITE_TESTS !== '1')('session memory write
       topic: 'updated topic',
       content: null,
       category: null,
+      excludeCategory: null,
       severity: 'warning',
       aboutNodeIds: [NODE_ID],
       aboutPaths: [filePath],

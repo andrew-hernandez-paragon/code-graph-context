@@ -57,6 +57,7 @@ describe.skipIf(process.env.CGC_NEO4J_TESTS !== '1')('session memory queries in 
     limit: 50,
     pool: 50,
     category: null,
+    excludeCategory: null,
     severity: null,
     sessionId: null,
     agentId: null,

@@ -31,7 +31,9 @@ import {
   isEmbeddingServerWarm,
   listDurableNotesFromGraph,
   markNotesRecalledInGraph,
+  procedureNotesFromGraph,
   recallNotesFromGraph,
+  startEmbeddingServerInBackground,
 } from './memory-recall-adapters.js';
 import {
   DEFAULT_MIN_RERANK_SCORE,
@@ -928,7 +930,13 @@ project
 
 const memory = program.command('memory').description('Recall and save memory from an agent harness or hook');
 
-const DEFAULT_HOOK_TIMEOUT_MS = 8000;
+/**
+ * A first prompt may wait for an embedding server that session start began starting (about 6 s to load), so the
+ * recall gets most of this budget. Harness timeouts must be longer: Claude Code's default is 60 s.
+ */
+const DEFAULT_HOOK_TIMEOUT_MS = 16000;
+/** Kept back from the hook budget for everything after the recall: formatting and writing the answer. */
+const HOOK_OUTPUT_RESERVE_MS = 1500;
 
 /** Memory commands run inside hooks: their stdout is the hook's answer, so nothing else may reach it. */
 const silenceConsole = (): void => {
@@ -1037,10 +1045,12 @@ memory
     const answer = runMemoryHook(event as MemoryHookEvent, await readStdin(), {
       recallNotes: recallNotesFromGraph,
       markRecalled: markNotesRecalledInGraph,
-      recallTimeoutMs: Math.floor(options.timeoutMs / 2),
+      recallTimeoutMs: Math.max(options.timeoutMs - HOOK_OUTPUT_RESERVE_MS, 0),
       claimFirstRecall,
       readTranscriptLinesNewestFirst: readLinesNewestFirst,
       isEmbeddingServerWarm,
+      startEmbeddingServer: startEmbeddingServerInBackground,
+      procedureNotes: procedureNotesFromGraph,
       quiet: process.env[MEMORY_HOOKS_ENV] === 'off',
       endQuestionSpacing: (format) => endQuestionSpacingFor(format, process.env),
     });

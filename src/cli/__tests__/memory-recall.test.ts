@@ -171,7 +171,9 @@ describe('memory recall', () => {
 
     await run({ project: '/work/agent-os', query: 'partition planning', limit: 3 }, recallNotes);
 
-    expect(recallNotes).toHaveBeenCalledWith({ project: '/work/agent-os', query: 'partition planning', limit: 3 });
+    expect(recallNotes).toHaveBeenCalledWith(
+      expect.objectContaining({ project: '/work/agent-os', query: 'partition planning', limit: 3 }),
+    );
   });
 
   it('exits 0 and prints nothing when Neo4j or the embedding server is down', async () => {

@@ -108,6 +108,8 @@ const harness = (overrides: Partial<MemoryHookDependencies> & { transcript?: str
     claimFirstRecall: async (sessionId) => !claimed.has(sessionId) && !!claimed.add(sessionId),
     readTranscriptLinesNewestFirst,
     isEmbeddingServerWarm: async () => true,
+    startEmbeddingServer: vi.fn(),
+    procedureNotes: async () => ({ project: { projectId: 'proj_a', name: 'agent-os' }, notes: [] }),
     quiet: false,
     ...overrides,
   };
@@ -120,11 +122,13 @@ describe('memory hook claude-prompt-submit', () => {
 
     const output = await runMemoryHook('claude-prompt-submit', CLAUDE_PROMPT_SUBMIT, dependencies);
 
-    expect(recallNotes).toHaveBeenCalledWith({
-      project: '/work/repo',
-      query: 'slow query on a project-partitioned table',
-      limit: 5,
-    });
+    expect(recallNotes).toHaveBeenCalledWith(
+      expect.objectContaining({
+        project: '/work/repo',
+        query: 'slow query on a project-partitioned table',
+        limit: 5,
+      }),
+    );
     expect(JSON.parse(output)).toEqual({
       hookSpecificOutput: {
         hookEventName: 'UserPromptSubmit',
@@ -245,8 +249,10 @@ describe('memory hook cursor-session-start', () => {
       additional_context: `${MEMORY_START_POINTER}\nEmbedding server: warm.`,
     });
     expect(JSON.parse(await runMemoryHook('cursor-session-start', CURSOR_SESSION_START, cold.dependencies))).toEqual({
-      additional_context: `${MEMORY_START_POINTER}\nEmbedding server: cold, the first recall or search that needs embeddings can take about 120 s while it starts.`,
+      additional_context: `${MEMORY_START_POINTER}\nEmbedding server: starting in the background; recalls work again in about 10 s.`,
     });
+    expect(cold.dependencies.startEmbeddingServer).toHaveBeenCalledTimes(1);
+    expect(warm.dependencies.startEmbeddingServer).not.toHaveBeenCalled();
     expect(JSON.parse(await runMemoryHook('cursor-session-start', CURSOR_SESSION_START, none.dependencies))).toEqual({
       additional_context: MEMORY_START_POINTER,
     });
@@ -262,6 +268,69 @@ describe('memory hook cursor-session-start', () => {
     });
 
     expect(await runMemoryHook('cursor-session-start', claudeInput, dependencies)).toBe('');
+  });
+});
+
+describe('memory hook session start procedure notes', () => {
+  const procedure: RecalledNote = { ...note, id: 'note_proc', category: 'procedure', topic: 'CI compiles with build' };
+  const CLAUDE_SESSION_START = JSON.stringify({
+    session_id: 's1',
+    cwd: '/work/repo',
+    hook_event_name: 'SessionStart',
+    source: 'startup',
+  });
+
+  it('gives Claude Code the procedure notes, records them as recalled and starts a cold server', async () => {
+    const markRecalled = vi.fn(async () => undefined);
+    const { dependencies } = harness({
+      isEmbeddingServerWarm: async () => false,
+      markRecalled,
+      procedureNotes: async (where) => ({
+        project: { projectId: 'proj_a', name: where === '/work/repo' ? 'agent-os' : 'other' },
+        notes: [procedure],
+      }),
+    });
+
+    const answer = JSON.parse(await runMemoryHook('claude-session-start', CLAUDE_SESSION_START, dependencies));
+
+    expect(answer.hookSpecificOutput.hookEventName).toBe('SessionStart');
+    expect(answer.hookSpecificOutput.additionalContext).toContain('How to build, check and run work in agent-os');
+    expect(answer.hookSpecificOutput.additionalContext).toContain('id: note_proc');
+    expect(markRecalled).toHaveBeenCalledWith(['note_proc']);
+    expect(dependencies.startEmbeddingServer).toHaveBeenCalledTimes(1);
+  });
+
+  it('prints nothing at Claude session start when the project has no procedure notes', async () => {
+    const { dependencies } = harness();
+
+    expect(await runMemoryHook('claude-session-start', CLAUDE_SESSION_START, dependencies)).toBe('');
+  });
+
+  it('adds the procedure notes of the first Cursor workspace root after the pointer', async () => {
+    const seen: string[] = [];
+    const { dependencies } = harness({
+      procedureNotes: async (where) => {
+        seen.push(where);
+        return { project: { projectId: 'proj_a', name: 'agent-os' }, notes: [procedure] };
+      },
+    });
+    const input = withInput(CURSOR_SESSION_START, { workspace_roots: ['/work/repo'] });
+
+    const answer = JSON.parse(await runMemoryHook('cursor-session-start', input, dependencies));
+
+    expect(seen).toEqual(['/work/repo']);
+    expect(answer.additional_context.startsWith(MEMORY_START_POINTER)).toBe(true);
+    expect(answer.additional_context).toContain('id: note_proc');
+  });
+
+  it('asks the prompt recall to leave out procedure notes and to wait for a starting server', async () => {
+    const { dependencies, recallNotes } = harness({ recallTimeoutMs: 8000 });
+
+    await runMemoryHook('claude-prompt-submit', CLAUDE_PROMPT_SUBMIT, dependencies);
+
+    expect(recallNotes).toHaveBeenCalledWith(
+      expect.objectContaining({ skipProcedureNotesAtHome: true, waitForEmbeddingsMs: 6500 }),
+    );
   });
 });
 

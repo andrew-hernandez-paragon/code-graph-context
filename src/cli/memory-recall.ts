@@ -30,12 +30,26 @@ export interface MemoryRecallOptions {
 }
 
 export interface RecalledProjectNotes {
+  /** The session's project, or a label naming every project the recall covered. */
   project: Pick<Project, 'projectId' | 'name'>;
   notes: RecalledNote[];
+  /** Project names by id, for every project the recall covered; each note is labelled when there are several. */
+  projectNames?: Record<string, string>;
+}
+
+export interface RecallNotesInput {
+  /** A folder, or a project id or name. */
+  project: string;
+  query: string;
+  limit: number;
+  /** Leave out procedure notes when the folder is a project, because the session-start hook injected them. */
+  skipProcedureNotesAtHome?: boolean;
+  /** How long to wait for a stopped embedding server to start; 0 gives up at once. */
+  waitForEmbeddingsMs?: number;
 }
 
 export interface MemoryRecallDependencies {
-  recallNotes: (input: { project: string; query: string; limit: number }) => Promise<RecalledProjectNotes>;
+  recallNotes: (input: RecallNotesInput) => Promise<RecalledProjectNotes>;
   /** Records which notes were injected, so unused notes can be found later. Optional: recall works without it. */
   markRecalled?: (noteIds: string[]) => Promise<void>;
   writeStdout: (text: string) => void;
@@ -55,24 +69,34 @@ const anchorPathsOf = (note: RecalledNote): string[] => [
 const anchorsChanged = (note: RecalledNote): boolean =>
   note.staleAboutNodeIds.length > 0 || note.missingAboutPaths.length > 0 || note.changedAboutPaths.length > 0;
 
-export const formatRecalledNotes = ({ project, notes }: RecalledProjectNotes): string => {
-  if (notes.length === 0) return '';
-  const lines = [
-    `Prior notes for this task (${notes.length}, from memory in ${project.name}). Trust the code over a note that disagrees with it.`,
-  ];
-  for (const note of notes) {
+/** The project a note belongs to, shown when a recall covered several projects. */
+const projectLineOf = (note: RecalledNote, projectNames: Record<string, string> | undefined): string[] =>
+  projectNames && Object.keys(projectNames).length > 1
+    ? [`  project: ${projectNames[note.projectId] ?? note.projectId}`]
+    : [];
+
+export const formatNoteLines = (notes: RecalledNote[], projectNames?: Record<string, string>): string[] =>
+  notes.flatMap((note) => {
     const anchors = anchorPathsOf(note);
-    lines.push(
+    return [
       '',
       `- ${note.topic}`,
       `  ${asFact(note.content)}`,
+      ...projectLineOf(note, projectNames),
       ...(anchors.length > 0 ? [`  anchors: ${anchors.join(', ')}`] : []),
       ...(anchorsChanged(note)
         ? ['  anchors changed since the note was saved: check the code before relying on it']
         : []),
       `  id: ${note.id}`,
-    );
-  }
+    ];
+  });
+
+export const formatRecalledNotes = ({ project, notes, projectNames }: RecalledProjectNotes): string => {
+  if (notes.length === 0) return '';
+  const lines = [
+    `Prior notes for this task (${notes.length}, from memory in ${project.name}). Trust the code over a note that disagrees with it.`,
+    ...formatNoteLines(notes, projectNames),
+  ];
   return `${lines.join('\n')}\n`;
 };
 
@@ -103,13 +127,19 @@ const NO_NOTES: RecalledProjectNotes = { project: { projectId: '', name: '' }, n
 
 /** The notes for a query, or none when anything goes wrong or takes longer than timeoutMs. */
 export const recallNotesOrNone = async (
-  input: { project: string; query: string; limit: number; timeoutMs: number; minRerankScore: number },
+  input: RecallNotesInput & { timeoutMs: number; minRerankScore: number },
   dependencies: Pick<MemoryRecallDependencies, 'recallNotes' | 'markRecalled'>,
 ): Promise<RecalledProjectNotes> => {
   if (input.query.trim().length === 0) return NO_NOTES;
   try {
     const recalled = await withTimeout(
-      dependencies.recallNotes({ project: input.project, query: input.query, limit: input.limit }),
+      dependencies.recallNotes({
+        project: input.project,
+        query: input.query,
+        limit: input.limit,
+        skipProcedureNotesAtHome: input.skipProcedureNotesAtHome,
+        waitForEmbeddingsMs: input.waitForEmbeddingsMs,
+      }),
       input.timeoutMs,
     );
     const notes = recalled.notes.filter(
@@ -131,7 +161,7 @@ export const runMemoryRecall = async (
   options: MemoryRecallOptions,
   dependencies: MemoryRecallDependencies,
 ): Promise<number> => {
-  const recalled = await recallNotesOrNone(options, dependencies);
+  const recalled = await recallNotesOrNone({ ...options, waitForEmbeddingsMs: options.timeoutMs }, dependencies);
   const output = options.json ? formatRecalledNotesJson(recalled) : formatRecalledNotes(recalled);
   if (output) dependencies.writeStdout(output);
   return 0;

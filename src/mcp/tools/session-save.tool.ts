@@ -149,7 +149,12 @@ export const createSessionSaveTool = (server: McpServer): void => {
         // Note fields
         topic: z.string().min(3).max(100).optional().describe('Short topic label'),
         content: z.string().min(10).optional().describe('Full observation text'),
-        category: z.enum(NOTE_CATEGORIES).optional().describe('Note category'),
+        category: z
+          .enum(NOTE_CATEGORIES)
+          .optional()
+          .describe(
+            'Note category. procedure: how to build, check, link, test or run this project, which every agent working in it needs whatever the task ("CI compiles with build, not typecheck"); harnesses inject up to 3 per project at session start, so keep them few, current and project-wide.',
+          ),
         severity: z.enum(NOTE_SEVERITIES).optional().default('info').describe('Note severity'),
         aboutNodeIds: z
           .array(z.string())

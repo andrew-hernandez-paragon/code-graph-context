@@ -74,6 +74,7 @@ export const ABOUT_NODES_COLUMN = `collect(DISTINCT {id: codeNode.id, name: code
 export const NOTE_FILTERS = `
     ${NOTE_NOT_EXPIRED_CLAUSE}
     AND ($category IS NULL OR n.category = $category)
+    AND ($excludeCategory IS NULL OR coalesce(n.category, '') <> $excludeCategory)
     AND ($severity IS NULL OR n.severity = $severity)
     AND ($sessionId IS NULL OR n.sessionId = $sessionId)
     AND ($agentId IS NULL OR n.agentId = $agentId)
@@ -82,6 +83,8 @@ export const NOTE_FILTERS = `
 
 export interface NoteFilters {
   category: string | null;
+  /** Leave out notes of this category, such as procedure notes a hook already injected. */
+  excludeCategory: string | null;
   severity: string | null;
   sessionId: string | null;
   agentId: string | null;
@@ -91,6 +94,7 @@ export interface NoteFilters {
 
 export const NO_NOTE_FILTERS: NoteFilters = {
   category: null,
+  excludeCategory: null,
   severity: null,
   sessionId: null,
   agentId: null,
