@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.12.0] - Memory Reach - 2026-12-10
+
+### Added
+
+- **Procedure notes.** A new note category, `procedure`, holds how to build, check, link, test or run a project ("CI compiles with build, not typecheck"). Every agent working in the project needs these whatever its task, and a task's text rarely matches them, so harnesses inject up to 3 per project without a query.
+- **`memory hook claude-session-start`** for Claude Code's SessionStart hook. It injects the project's procedure notes and starts a stopped embedding server in the background, so the first prompt's recall finds it warm.
+
+### Changed
+
+- **`cursor-session-start` adds the procedure notes** of the first workspace root after the memory pointer, and starts a stopped embedding server instead of only reporting it cold.
+- **The first-prompt recall covers more than one project.** Inside a repository it covers that repository plus every collection; in a folder that holds registered repositories, such as `~/develop`, it covers the repositories under it. 29 of 42 recent Claude Code sessions started in `~/develop` and got no notes. When the notes come from several projects, each note is labelled with its project. Procedure notes already injected at session start are left out.
+- **A stopped embedding server no longer means no notes.** The first-prompt recall starts the server and waits for it within the hook's budget, which rises to 16 s by default. The server stops after 10 idle minutes, so most sessions used to find it down.
+- **`session_recall` asks for a question in words**, not a list of identifiers, which also matches notes that merely mention those names. It also says not to recall notes a harness has just injected.
+
 ## [5.11.0] - Note Upkeep - 2026-12-10
 
 ### Added
